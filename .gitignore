@@ -1,7 +1,12 @@
-
-.venv/
+# Python
 __pycache__/
 *.py[cod]
-scheduler.db
+.venv/
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment variables
 .env
-.DS_Store
