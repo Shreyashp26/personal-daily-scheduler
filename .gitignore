@@ -1,12 +1,6 @@
-# Python
 __pycache__/
 *.py[cod]
 .venv/
-
-# SQLite databases
+.pytest_cache/
 *.db
-*.sqlite
-*.sqlite3
-
-# Environment variables
 .env

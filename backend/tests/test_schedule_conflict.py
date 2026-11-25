@@ -1,28 +1,41 @@
-def has_time_conflict(
-    new_start,
-    new_end,
-    existing_start,
-    existing_end
-):
-    return new_start < existing_end and new_end > existing_start
+from datetime import date, time, timedelta
+
+from app.models.task import Task
+from app.services.task_service import find_schedule_conflicts
+
+TOMORROW = date.today() + timedelta(days=1)
 
 
-def test_overlapping_tasks_conflict():
-    assert has_time_conflict(
-        10, 11,
-        10.5, 12
+def t(hhmm):
+    return time.fromisoformat(hhmm)
+
+
+def test_overlapping_tasks_conflict(db, make_task):
+    make_task("existing", TOMORROW, "10:00", "11:00")
+
+    conflicts = find_schedule_conflicts(db, TOMORROW, t("10:30"), t("12:00"))
+
+    assert [task.name for task in conflicts] == ["existing"]
+
+
+def test_adjacent_tasks_do_not_conflict(db, make_task):
+    make_task("existing", TOMORROW, "10:00", "11:00")
+
+    assert find_schedule_conflicts(db, TOMORROW, t("11:00"), t("12:00")) == []
+
+
+def test_cancelled_and_completed_tasks_do_not_block(db, make_task):
+    make_task("cancelled", TOMORROW, "10:00", "11:00", status="cancelled")
+    make_task("done", TOMORROW, "10:00", "11:00", status="completed")
+
+    assert find_schedule_conflicts(db, TOMORROW, t("10:00"), t("11:00")) == []
+
+
+def test_excluded_task_does_not_conflict_with_itself(db, make_task):
+    task = make_task("self", TOMORROW, "10:00", "11:00")
+
+    conflicts = find_schedule_conflicts(
+        db, TOMORROW, t("10:00"), t("11:00"), exclude_task_id=task.id
     )
 
-
-def test_adjacent_tasks_do_not_conflict():
-    assert not has_time_conflict(
-        10, 11,
-        11, 12
-    )
-
-
-def test_non_overlapping_tasks_do_not_conflict():
-    assert not has_time_conflict(
-        10, 11,
-        12, 13
-    )
+    assert conflicts == []

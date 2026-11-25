@@ -87,7 +87,7 @@ def test_create_task_schedule_conflict():
     )
 
     assert second_response.status_code == 409
-    assert "Schedule conflict" in second_response.json()["detail"]
+    assert second_response.json()["detail"]["message"] == "Schedule conflict"
 
 
 def test_task_start_and_finish():

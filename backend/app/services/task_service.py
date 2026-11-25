@@ -1,15 +1,28 @@
-from app.models.task import Task
-from datetime import date, datetime, time, timedelta
+import uuid
+from datetime import date, datetime, timedelta
 
 from app.repositories import task_repository
-from app.schemas.task import TaskResponse, DailySummaryResponse, WeeklySummaryResponse
+from app.schemas.task import (
+    ConflictInfo,
+    DailySummaryResponse,
+    OccurrencePreview,
+    RecurrencePreviewResponse,
+    RecurringTaskCreate,
+    TaskResponse,
+    TaskStatsResponse,
+    WeeklySummaryResponse,
+)
+from app.services.recurrence_service import generate_occurrence_dates
 
+
+ALLOWED_STATUSES = ["pending", "in_progress", "completed", "cancelled"]
+ALLOWED_PRIORITIES = ["high", "medium", "low"]
 
 
 def validate_task_date(task_date: date):
     if task_date < date.today():
         raise ValueError("You cannot schedule tasks in the past.")
-    
+
 def calculate_duration(start: datetime, finish: datetime):
     duration = finish - start
     return round(duration.total_seconds() / 60, 2)
@@ -59,8 +72,25 @@ def build_task_response(task):
     return response
 
 
-from app.repositories import task_repository
 
+def find_schedule_conflicts(
+    db,
+    task_date,
+    start_time,
+    end_time,
+    exclude_task_id=None,
+):
+    # Only the active tasks on this one date are loaded (filtered in SQL).
+    candidates = task_repository.get_active_tasks_on_date(
+        db, task_date, exclude_task_id=exclude_task_id
+    )
+
+    # Two tasks overlap if their time ranges intersect.
+    return [
+        task
+        for task in candidates
+        if start_time < task.end_time and end_time > task.start_time
+    ]
 
 
 def find_schedule_conflict(
@@ -68,25 +98,17 @@ def find_schedule_conflict(
     task_date,
     start_time,
     end_time,
-    exclude_task_id=None
+    exclude_task_id=None,
 ):
-    active_tasks = task_repository.get_active_tasks(db)
+    conflicts = find_schedule_conflicts(
+        db,
+        task_date,
+        start_time,
+        end_time,
+        exclude_task_id=exclude_task_id,
+    )
 
-    for task in active_tasks:
-
-        # Skip the task currently being edited
-        if task.id == exclude_task_id:
-            continue
-
-        # Only check tasks on the same date
-        if task.task_date != task_date:
-            continue
-
-        # Check whether the time ranges overlap
-        if start_time < task.end_time and end_time > task.start_time:
-            return task
-
-    return None
+    return conflicts[0] if conflicts else None
 
 
 
@@ -131,7 +153,7 @@ def get_daily_summary(db, task_date: date):
         completion_percentage=round(completion_percentage, 2),
         total_actual_duration_minutes=round(
             total_actual_duration, 2
-        
+
         )
     )
 
@@ -181,3 +203,219 @@ def get_weekly_summary(db, start_date: date):
         total_actual_duration_minutes=round(total_actual_duration, 2),
         completion_percentage=round(completion_percentage, 2)
     )
+
+
+# ---------------------------------------------------------------------------
+# Search, stats and recurring preview
+# ---------------------------------------------------------------------------
+
+def search_tasks(
+    db,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    status: str | None = None,
+    priority: str | None = None,
+    q: str | None = None,
+    limit: int = 200,
+    offset: int = 0,
+) -> list[TaskResponse]:
+    """Validate the filters, query the repository, return TaskResponse list.
+
+    Invalid filters raise ValueError, which the router turns into HTTP 400.
+    Validating here (instead of letting the DB return nothing) tells the
+    client about a typo instead of silently showing an empty list.
+    """
+    if status is not None and status not in ALLOWED_STATUSES:
+        raise ValueError(
+            f"Invalid status '{status}'. Use one of: {', '.join(ALLOWED_STATUSES)}."
+        )
+
+    if priority is not None and priority not in ALLOWED_PRIORITIES:
+        raise ValueError(
+            f"Invalid priority '{priority}'. Use one of: {', '.join(ALLOWED_PRIORITIES)}."
+        )
+
+    if date_from and date_to and date_from > date_to:
+        raise ValueError("date_from cannot be after date_to")
+
+    if q is not None:
+        q = q.strip() or None
+
+    tasks = task_repository.search_tasks(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        status=status,
+        priority=priority,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+
+    return [build_task_response(task) for task in tasks]
+
+
+def get_task_stats(
+    db,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> TaskStatsResponse:
+    """Aggregate numbers for the summary cards.
+
+    Cancelled tasks are counted ONLY in cancelled_tasks. They never inflate
+    total_tasks, remaining_tasks or planned_minutes.
+    """
+    tasks = task_repository.get_tasks_in_range(db, date_from, date_to)
+
+    cancelled_tasks = sum(1 for task in tasks if task.status == "cancelled")
+    active = [task for task in tasks if task.status != "cancelled"]
+
+    total_tasks = len(active)
+    completed_tasks = sum(1 for task in active if task.status == "completed")
+    pending_tasks = sum(1 for task in active if task.status == "pending")
+    in_progress_tasks = sum(1 for task in active if task.status == "in_progress")
+
+    planned_minutes = sum(get_planned_duration(task) for task in active)
+    actual_minutes = sum(get_actual_duration(task) or 0 for task in active)
+
+    completion_percentage = (
+        completed_tasks / total_tasks * 100 if total_tasks else 0
+    )
+
+    return TaskStatsResponse(
+        date_from=date_from,
+        date_to=date_to,
+        total_tasks=total_tasks,
+        completed_tasks=completed_tasks,
+        pending_tasks=pending_tasks,
+        in_progress_tasks=in_progress_tasks,
+        cancelled_tasks=cancelled_tasks,
+        remaining_tasks=pending_tasks + in_progress_tasks,
+        planned_minutes=planned_minutes,
+        actual_minutes=round(actual_minutes, 2),
+        completion_percentage=round(completion_percentage, 2),
+    )
+
+
+def to_conflict_info(task) -> ConflictInfo:
+    return ConflictInfo(
+        task_id=task.id,
+        task_name=task.name,
+        task_date=task.task_date,
+        start_time=task.start_time,
+        end_time=task.end_time,
+    )
+
+
+def occurrence_dates_for(data: RecurringTaskCreate) -> list[date]:
+    return generate_occurrence_dates(
+        start_date=data.task_date,
+        frequency=data.recurrence_frequency,
+        interval=data.recurrence_interval,
+        recurrence_days=data.recurrence_days,
+        end_date=data.recurrence_end_date,
+        count=data.recurrence_count,
+    )
+
+
+def preview_recurring_tasks(
+    db,
+    data: RecurringTaskCreate,
+) -> RecurrencePreviewResponse:
+    """Dry run of POST /tasks/recurring: list every date and its conflicts.
+
+    Nothing is saved. `index` is 1-based and follows the full series, so it
+    matches the recurrence_index the real create would store.
+    """
+    occurrences = []
+
+    for index, occurrence_date in enumerate(occurrence_dates_for(data), start=1):
+        conflicts = find_schedule_conflicts(
+            db, occurrence_date, data.start_time, data.end_time
+        )
+        occurrences.append(
+            OccurrencePreview(
+                index=index,
+                date=occurrence_date,
+                has_conflict=bool(conflicts),
+                conflicts=[to_conflict_info(task) for task in conflicts],
+            )
+        )
+
+    conflict_count = sum(1 for o in occurrences if o.has_conflict)
+
+    return RecurrencePreviewResponse(
+        total=len(occurrences),
+        conflict_count=conflict_count,
+        available_count=len(occurrences) - conflict_count,
+        occurrences=occurrences,
+    )
+
+
+class RecurringConflictError(Exception):
+    """Raised when a recurring series cannot be created as requested.
+
+    `detail` is the JSON body the router sends back with HTTP 409.
+    """
+
+    def __init__(self, detail: dict):
+        super().__init__(detail.get("message", "Schedule conflict"))
+        self.detail = detail
+
+
+def create_recurring_tasks(db, data: RecurringTaskCreate) -> list[TaskResponse]:
+    """Create every occurrence of a recurring task in one transaction.
+
+    - Every date is checked for conflicts BEFORE anything is saved.
+    - Conflicts and no choice made  -> RecurringConflictError (HTTP 409).
+    - skip_conflicts                -> only the free dates are created.
+    - allow_overlap                 -> every date is created.
+    - recurrence_index always follows the full series (1, 3 if 2 was skipped).
+    """
+    validate_task_date(data.task_date)
+
+    occurrence_dates = occurrence_dates_for(data)
+
+    conflicts_by_date: dict[str, list[dict]] = {}
+    available_dates: list[date] = []
+
+    for occurrence_date in occurrence_dates:
+        conflicts = find_schedule_conflicts(
+            db, occurrence_date, data.start_time, data.end_time
+        )
+        if conflicts:
+            conflicts_by_date[occurrence_date.isoformat()] = [
+                to_conflict_info(task).model_dump(mode="json")
+                for task in conflicts
+            ]
+        else:
+            available_dates.append(occurrence_date)
+
+    if conflicts_by_date and not data.allow_overlap and not data.skip_conflicts:
+        raise RecurringConflictError({
+            "message": "Recurring task has schedule conflicts",
+            "conflicts_by_date": conflicts_by_date,
+            "available_dates": [day.isoformat() for day in available_dates],
+            "options": ["allow_overlap", "skip_conflicts", "cancel"],
+        })
+
+    if not available_dates and not data.allow_overlap:
+        raise RecurringConflictError({
+            "message": "All recurring occurrences conflict with existing tasks.",
+            "conflicts_by_date": conflicts_by_date,
+        })
+
+    dates_to_create = occurrence_dates if data.allow_overlap else available_dates
+    original_indexes = {
+        occurrence_date: index
+        for index, occurrence_date in enumerate(occurrence_dates, start=1)
+    }
+
+    tasks = task_repository.create_recurring_series(
+        db,
+        data,
+        recurrence_id=str(uuid.uuid4()),
+        dates_with_index=[(day, original_indexes[day]) for day in dates_to_create],
+    )
+
+    return [build_task_response(task) for task in tasks]

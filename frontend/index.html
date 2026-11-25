@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Daylight | Daily Scheduler</title>
+    <title>Daylight | Personal Daily Scheduler</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,7 +17,7 @@
                 <span>daylight</span>
             </div>
 
-            <button class="workspace-button">
+            <button class="workspace-button" id="workspace-button" type="button">
                 <span class="workspace-avatar">S</span>
                 <span class="workspace-name">My Workspace</span>
                 <span class="chevron">⌄</span>
@@ -45,6 +45,10 @@
                 <a class="nav-item" href="#" data-view="monthly">
                     <span class="nav-icon">▦</span> Monthly overview
                 </a>
+
+                <a class="nav-item" href="#" data-view="notes">
+                    <span class="nav-icon">✎</span> Notes
+                </a>
             </div>
 
             <div class="sidebar-bottom">
@@ -65,153 +69,259 @@
         </aside>
 
         <main class="main-content">
-            <header class="topbar">
-                <div class="breadcrumb">Workspace <span>/</span> <strong>Today</strong></div>
-                <div class="topbar-actions">
-                    <button class="icon-button" id="theme-toggle" title="Toggle light/dark theme">
-                        <span id="theme-icon">☾</span>
-                    </button>
-                    <button class="icon-button" id="search-button" title="Search">⌕</button>
-                    <button class="icon-button" id="notifications-button" title="Notifications">♧</button>
-                    <button class="help-button" id="help-button" title="Help">?</button>
+    <header class="topbar">
+        <div class="breadcrumb">
+            Workspace <span>/</span> <strong id="breadcrumb-view">Today</strong>
+        </div>
+
+        <div class="topbar-actions">
+            <button class="icon-button" id="theme-toggle" title="Toggle light/dark theme">
+                <span id="theme-icon">☾</span>
+            </button>
+            <button class="icon-button" id="search-button" title="Search">⌕</button>
+            <button class="icon-button" id="notifications-button" title="Notifications">♧</button>
+            <button class="help-button" id="help-button" title="Help">?</button>
+        </div>
+    </header>
+
+    <section class="page-content">
+
+        <!-- Dashboard heading -->
+        <div class="page-heading" id="dashboard-heading">
+            <div>
+                <p class="eyebrow" id="today-date">YOUR DAY AT A GLANCE</p>
+                <h1>Good day, Shreyash <span class="wave">✦</span></h1>
+                <p class="subtitle">A fresh day to make meaningful progress.</p>
+            </div>
+
+            <button class="primary-button" id="add-task-button">
+                <span>＋</span> Add a task
+            </button>
+        </div>
+
+        <div id="stats-banner"></div>
+
+        <!-- Summary cards -->
+        <section class="overview-grid" id="overview-grid">
+            <article class="overview-card progress-card">
+                <div class="card-topline">
+                    <span class="card-label">Daily progress</span>
+                    <span class="mini-icon">↗</span>
                 </div>
-            </header>
 
-            <section class="page-content">
-                <div class="page-heading">
+                <div class="progress-content">
                     <div>
-                        <p class="eyebrow" id="today-date">YOUR DAY AT A GLANCE</p>
-                        <h1>Good day, Shreyash <span class="wave">✦</span></h1>
-                        <p class="subtitle">A fresh day to make meaningful progress.</p>
+                        <h2 id="progress-percent">0%</h2>
+                        <p>
+                            <span id="completed-count">0</span> of
+                            <span id="total-count">0</span> tasks completed
+                        </p>
                     </div>
-                    <button class="primary-button" id="add-task-button">
-                        <span>＋</span> Add a task
+
+                    <div class="progress-ring">
+                        <svg viewBox="0 0 80 80" aria-label="Daily progress">
+                            <circle class="ring-track" cx="40" cy="40" r="31"></circle>
+                            <circle class="ring-value" id="progress-ring" cx="40" cy="40" r="31"></circle>
+                        </svg>
+                        <span>✦</span>
+                    </div>
+                </div>
+            </article>
+
+            <article class="overview-card">
+                <div class="card-topline">
+                    <span class="card-label">Planned focus</span>
+                    <span class="mini-icon">◷</span>
+                </div>
+
+                <h2 id="planned-time">0h 00m</h2>
+                <p class="card-footnote">Time set aside for today</p>
+                <div class="tiny-bar"><span></span></div>
+            </article>
+
+            <article class="overview-card">
+                <div class="card-topline">
+                    <span class="card-label">Tasks remaining</span>
+                    <span class="mini-icon">☷</span>
+                </div>
+
+                <h2 id="remaining-count">0</h2>
+                <p class="card-footnote">One step at a time</p>
+                <div class="remaining-dots">
+                    <i></i><i></i><i></i><i></i><i></i>
+                </div>
+            </article>
+        </section>
+
+        <!-- Task planner -->
+        <section class="planner-section" id="planner-section">
+            <div class="section-heading">
+                <div>
+                    <h2 id="planner-title">Today’s plan</h2>
+                    <p id="planner-subtitle">Keep your day intentional and balanced.</p>
+                </div>
+
+                <div class="view-switch">
+                    <button class="view-button active" data-planner-view="list">List</button>
+                    <button class="view-button" data-planner-view="timeline">Timeline</button>
+                </div>
+            </div>
+
+            <div class="week-navigation" id="week-navigation" hidden>
+                <button type="button" id="previous-week">‹</button>
+                <div>
+                    <strong id="week-range"></strong>
+                    <span>Weekly overview</span>
+                </div>
+                <button type="button" id="next-week">›</button>
+            </div>
+
+            <div class="month-navigation" id="month-navigation" hidden>
+                <button type="button" id="previous-month">‹</button>
+                <strong id="month-range"></strong>
+                <button type="button" id="next-month">›</button>
+            </div>
+
+            <div class="task-toolbar">
+                <div class="task-toolbar-left">
+                    <span class="task-count" id="task-count">0 tasks</span>
+                    <span class="toolbar-divider"></span>
+                    <span class="toolbar-hint">☷ <span>My schedule</span></span>
+                </div>
+
+                <button class="sort-button">↕ Sort by time</button>
+            </div>
+
+            <div class="task-filters">
+                <div class="date-filter-wrapper" id="date-filter-wrapper">
+                    <input type="date" id="filter-date">
+                </div>
+
+                <div class="filter-group">
+                    <label for="task-search">Search tasks</label>
+                    <input
+                        type="text"
+                        id="task-search"
+                        placeholder="Search by task name..."
+                    >
+                </div>
+
+                <div class="filter-group">
+                    <label for="priority-filter">Priority</label>
+                    <select id="priority-filter">
+                        <option value="all">All priorities</option>
+                        <option value="high">High</option>
+                        <option value="medium">Medium</option>
+                        <option value="low">Low</option>
+                    </select>
+                </div>
+
+                <select id="filter-status">
+                    <option value="all">All statuses</option>
+                    <option value="pending">Pending</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="completed">Completed</option>
+                </select>
+
+                <button type="button" id="clear-filters" hidden>
+                    Clear filters
+                </button>
+            </div>
+
+            <div id="list-banner"></div>
+            <div class="task-list" id="task-list"></div>
+
+            <button class="add-task-inline" id="add-task-inline">
+                <span>＋</span> Add another task
+            </button>
+        </section>
+
+        <!-- Today-only personal panels -->
+        <section class="personal-panels" id="personal-panels">
+
+            <!-- Today's Plan -->
+            <article class="personal-panel daily-plan-panel">
+                <div class="personal-panel-heading">
+                    <div>
+                        <p class="eyebrow">A LITTLE INTENTION</p>
+                        <h2>Today’s Plan</h2>
+                        <p>Write down what matters most today.</p>
+                    </div>
+                    <span class="panel-icon">✦</span>
+                </div>
+
+                <textarea
+                    id="daily-plan-content"
+                    rows="5"
+                    placeholder="What would make today feel meaningful?"
+                ></textarea>
+
+                <div class="panel-footer">
+                    <span id="daily-plan-status">Your plan is saved by date.</span>
+                    <button type="button" class="secondary-button" id="clear-daily-plan">
+                        Clear
+                    </button>
+                </div>
+            </article>
+
+            <!-- Personal Notes preview -->
+            <article class="personal-panel personal-notes-panel">
+                <div class="personal-panel-heading">
+                    <div>
+                        <p class="eyebrow">YOUR THOUGHTS</p>
+                        <h2>Personal Notes</h2>
+                        <p>Keep ideas, reflections, and little reminders.</p>
+                    </div>
+
+                    <button type="button" class="primary-button" id="add-personal-note">
+                        ＋ New note
                     </button>
                 </div>
 
-                <section class="overview-grid">
-                    <article class="overview-card progress-card">
-                        <div class="card-topline">
-                            <span class="card-label">Daily progress</span>
-                            <span class="mini-icon">↗</span>
-                        </div>
-                        <div class="progress-content">
-                            <div>
-                                <h2 id="progress-percent">0%</h2>
-                                <p><span id="completed-count">0</span> of <span id="total-count">0</span> tasks completed</p>
-                            </div>
-                            <div class="progress-ring">
-                                <svg viewBox="0 0 80 80" aria-label="Daily progress">
-                                    <circle class="ring-track" cx="40" cy="40" r="31"></circle>
-                                    <circle class="ring-value" id="progress-ring" cx="40" cy="40" r="31"></circle>
-                                </svg>
-                                <span>✦</span>
-                            </div>
-                        </div>
-                    </article>
+                <div id="personal-notes-list" class="personal-notes-list">
+                    <p class="notes-empty-state">Your notes will appear here.</p>
+                </div>
+            </article>
+        </section>
 
-                    <article class="overview-card">
-                        <div class="card-topline">
-                            <span class="card-label">Planned focus</span>
-                            <span class="mini-icon">◷</span>
-                        </div>
-                        <h2 id="planned-time">0h 00m</h2>
-                        <p class="card-footnote">Time set aside for today</p>
-                        <div class="tiny-bar"><span></span></div>
-                    </article>
+        <!-- Today-only quote -->
+        <section class="quote-card" id="quote-card">
+            <div class="quote-mark">“</div>
+            <div>
+                <p class="quote-text">
+                    You don’t have to see the whole staircase, just take the first step.
+                </p>
+                <p class="quote-author">A gentle reminder for today</p>
+            </div>
+            <div class="quote-sparkle">✧</div>
+        </section>
 
-                    <article class="overview-card">
-                        <div class="card-topline">
-                            <span class="card-label">Tasks remaining</span>
-                            <span class="mini-icon">☷</span>
-                        </div>
-                        <h2 id="remaining-count">0</h2>
-                        <p class="card-footnote">One step at a time</p>
-                        <div class="remaining-dots">
-                            <i></i><i></i><i></i><i></i><i></i>
-                        </div>
-                    </article>
-                </section>
+        <!-- Dedicated Notes page -->
+        <section class="workspace-notes-page" id="workspace-notes-page" style="display: none;">
+            <div class="notes-page-header">
+                <div>
+                    <h2>Personal Notes</h2>
+                    <p>Your saved thoughts, reminders, and ideas.</p>
+                </div>
 
-                <section class="planner-section">
-                    <div class="section-heading">
-                        <div>
-                            <h2 id="planner-title">Today’s plan</h2>
-                            <p id="planner-subtitle">Keep your day intentional and balanced.</p>
-                        </div>
-                        <div class="view-switch">
-                            <button class="view-button active" data-planner-view="list">List</button>
-                            <button class="view-button" data-planner-view="timeline">Timeline</button>
-                        </div>
-                    </div>
-                    <div class="week-navigation" id="week-navigation" hidden>
-                        <button type="button" id="previous-week">‹</button>
-                        <div>
-                            <strong id="week-range"></strong>
-                            <span>Weekly overview</span>
-                        </div>
-                        <button type="button" id="next-week">›</button>
-                    </div>
+                <button class="primary-button" id="workspace-add-note">
+                    + New Note
+                </button>
+            </div>
 
-                    <div class="month-navigation" id="month-navigation" hidden>
-                        <button type="button" id="previous-month">‹</button>
-                        <strong id="month-range"></strong>
-                        <button type="button" id="next-month">›</button>
-                    </div>
+            <div class="notes-page-toolbar">
+                <input
+                    type="text"
+                    id="workspace-notes-search"
+                    placeholder="Search your notes..."
+                >
+            </div>
 
-                    <div class="task-toolbar">
-                        <div class="task-toolbar-left">
-                            <span class="task-count" id="task-count">0 tasks</span>
-                            <span class="toolbar-divider"></span>
-                            <span class="toolbar-hint">☷ <span>My schedule</span></span>
-                        </div>
-                        <button class="sort-button">↕ Sort by time</button>
-                    </div>
+            <div class="workspace-notes-list" id="workspace-notes-list"></div>
+        </section>
 
-                    <div class="task-filters">
-                        <div class="date-filter-wrapper" id="date-filter-wrapper">
-                            <input type="date" id="filter-date">
-                        </div>
-
-                        <div class="filter-group">
-                            <label for="task-search">Search tasks</label>
-                            <input
-                                type="text"
-                                id="task-search"
-                                placeholder="Search by task name..."
-                            >
-                        </div>
-
-                        <select id="filter-status">
-                            <option value="all">All statuses</option>
-                            <option value="pending">Pending</option>
-                            <option value="in_progress">In Progress</option>
-                            <option value="completed">Completed</option>
-                        </select>
-
-                        <button type="button" id="clear-filters" hidden>
-                            Clear filters
-                        </button>
-                    </div>
-
-                    <div class="task-list" id="task-list"></div>
-
-                    <button class="add-task-inline" id="add-task-inline">
-                        <span>＋</span> Add another task
-                    </button>
-                </section>
-
-                <section class="quote-card">
-                    <div class="quote-mark">“</div>
-                    <div>
-                        <p class="quote-text">You don’t have to see the whole staircase, just take the first step.</p>
-                        <p class="quote-author">A gentle reminder for today</p>
-                    </div>
-                    <div class="quote-sparkle">✧</div>
-                </section>
-            </section>
-        </main>
-    </div>
+    </section>
+</main>
 
 <div class="modal-backdrop hidden" id="task-modal">
     <div class="task-modal">
@@ -220,44 +330,210 @@
                 <p class="eyebrow">PLAN YOUR DAY</p>
                 <h2 id="modal-title">Create a task</h2>
             </div>
-            <button class="modal-close" id="close-modal" aria-label="Close">×</button>
+            <button
+                type="button"
+                class="modal-close"
+                id="close-modal"
+                aria-label="Close"
+            >×</button>
         </div>
 
         <form id="task-form">
-            <label for="task-name">Task name</label>
-            <input id="task-name" name="name" type="text"
-                   placeholder="What do you want to work on?" required>
+            <div class="task-form-scroll">
+            <div class="form-group">
+                <label for="task-name">Task name</label>
+                <input
+                    id="task-name"
+                    name="name"
+                    type="text"
+                    placeholder="What do you want to work on?"
+                    required
+                >
+            </div>
 
-            <label for="task-date">Date</label>
-            <input id="task-date" name="task_date" type="date" required>
+            <div class="form-group">
+                <label for="task-date">Date</label>
+                <input
+                    id="task-date"
+                    name="task_date"
+                    type="date"
+                    required
+                >
+                <small class="input-hint">Choose the day you want to do this task.</small>
+            </div>
 
             <div class="form-group">
                 <label for="task-priority">Priority</label>
                 <select id="task-priority" name="priority">
-                    <option value="medium" selected>Medium</option>
                     <option value="high">High</option>
+                    <option value="medium" selected>Medium</option>
                     <option value="low">Low</option>
                 </select>
             </div>
+            
+            <div class="form-group">
+                <label for="task-reminder">
+                    Reminder <span class="optional-label">Optional</span>
+                </label>
+
+                <select id="task-reminder" name="reminder_minutes">
+                    <option value="none">No reminder</option>
+                    <option value="5">5 minutes before</option>
+                    <option value="10">10 minutes before</option>
+                    <option value="15">15 minutes before</option>
+                    <option value="30">30 minutes before</option>
+                </select>
+
+                <small class="input-hint">
+                    Get a notification before your task starts.
+                </small>
+            </div>
+
 
             <div class="form-time-row">
-                <div>
+                <div class="form-group">
                     <label for="task-start">Start time</label>
-                    <input id="task-start" name="start_time" type="time" required>
+                    <input
+                        id="task-start"
+                        name="start_time"
+                        type="time"
+                        required
+                    >
                 </div>
-                <div>
+
+                <div class="form-group">
                     <label for="task-end">End time</label>
-                    <input id="task-end" name="end_time" type="time" required>
+                    <input
+                        id="task-end"
+                        name="end_time"
+                        type="time"
+                        required
+                    >
                 </div>
             </div>
+
+            <div class="form-group">
+                <label for="task-notes">Notes <span class="optional-label">Optional</span></label>
+                <textarea
+                    id="task-notes"
+                    name="notes"
+                    rows="4"
+                    placeholder="Add details, reminders, or a plan for this task..."
+                ></textarea>
+            </div>
+
+
+<!-- Recurring Task Settings -->
+<div class="recurrence-section" id="recurrence-section">
+
+    <div class="recurrence-heading">
+        <div>
+            <label for="recurrence-frequency">Repeat</label>
+            <small class="input-hint">Choose how often this task should repeat.</small>
+        </div>
+        <span class="recurrence-icon">↻</span>
+    </div>
+
+    <div class="form-group">
+        <select id="recurrence-frequency">
+            <option value="none">Does not repeat</option>
+            <option value="daily">Every day</option>
+            <option value="weekdays">Every weekday</option>
+            <option value="weekly">Every week</option>
+            <option value="monthly">Every month</option>
+            <option value="custom">Custom days</option>
+        </select>
+    </div>
+
+    <div id="recurrence-custom-options" hidden>
+        <label>Repeat on</label>
+        <div class="weekday-picker">
+            <label><input type="checkbox" value="0"> Mon</label>
+            <label><input type="checkbox" value="1"> Tue</label>
+            <label><input type="checkbox" value="2"> Wed</label>
+            <label><input type="checkbox" value="3"> Thu</label>
+            <label><input type="checkbox" value="4"> Fri</label>
+            <label><input type="checkbox" value="5"> Sat</label>
+            <label><input type="checkbox" value="6"> Sun</label>
+        </div>
+    </div>
+
+    <div id="recurrence-end-options" hidden>
+        <div class="form-group">
+                    <label for="recurrence-end-type">End repetition</label>
+                    <select id="recurrence-end-type">
+                        <option value="date">On a specific date</option>
+                        <option value="count">After a number of occurrences</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="recurrence-end-date-group">
+                    <label for="recurrence-end-date">End date</label>
+                    <input type="date" id="recurrence-end-date">
+                </div>
+
+                <div class="form-group" id="recurrence-count-group" hidden>
+                    <label for="recurrence-count">Number of occurrences</label>
+                    <input
+                        type="number"
+                        id="recurrence-count"
+                        min="1"
+                        value="5"
+                    >
+                </div>
+            </div>
+
+            <div id="recurrence-preview" class="recurrence-preview" hidden></div>
+
+        </div>
+    </div>
+
 
             <p class="form-error" id="form-error"></p>
 
             <div class="modal-actions">
-                <button type="button" class="secondary-button" id="cancel-modal">Cancel</button>
-                <button type="submit" class="primary-button" id="save-task-button">Create task</button>
+                <button
+                    type="button"
+                    class="secondary-button"
+                    id="cancel-modal"
+                >Cancel</button>
+
+                <button
+                    type="submit"
+                    class="primary-button"
+                    id="save-task-button"
+                >Create task</button>
             </div>
         </form>
+    </div>
+</div>
+<!-- Schedule Conflict Modal -->
+<div class="modal-backdrop hidden" id="conflict-modal">
+    <div class="task-modal conflict-modal">
+        <div class="conflict-icon">!</div>
+
+        <div class="conflict-heading">
+            <p class="eyebrow">SCHEDULE CONFLICT</p>
+            <h2>This time is already booked</h2>
+            <p class="conflict-description">
+                Your new task overlaps with the following scheduled task(s).
+            </p>
+        </div>
+
+        <div id="conflict-list" class="conflict-list"></div>
+
+        <p class="conflict-question">
+            Would you still like to schedule this task?
+        </p>
+
+        <div class="modal-actions conflict-actions">
+            <button type="button" class="secondary-button" id="conflict-cancel">
+                Choose another time
+            </button>
+            <button type="button" class="primary-button" id="conflict-continue">
+                Schedule anyway
+            </button>
+        </div>
     </div>
 </div>
 
@@ -278,6 +554,11 @@
             <p><strong>Time difference:</strong> <span id="details-difference"></span></p>
         </div>
 
+        <p id="details-notes-row" hidden>
+            <strong>Notes:</strong>
+            <span id="details-notes"></span>
+        </p>
+
         <div class="modal-actions">
             <button type="button" class="secondary-button" id="close-details-button">
                 Close
@@ -285,6 +566,118 @@
         </div>
     </div>
 </div>
+
+<!-- Personal Note Modal -->
+<div class="modal-backdrop hidden" id="personal-note-modal">
+    <div class="task-modal">
+        <div class="modal-header">
+            <div>
+                <p class="eyebrow">PERSONAL NOTES</p>
+                <h2 id="personal-note-modal-title">New note</h2>
+            </div>
+            <button
+                type="button"
+                class="modal-close"
+                id="close-personal-note-modal"
+                aria-label="Close"
+            >
+                ×
+            </button>
+        </div>
+
+        <form id="personal-note-form">
+            <label for="personal-note-title">Title</label>
+            <input
+                id="personal-note-title"
+                type="text"
+                placeholder="Give your note a title"
+                maxlength="120"
+            >
+
+            <label for="personal-note-content">Note</label>
+            <textarea
+                id="personal-note-content"
+                rows="7"
+                placeholder="Write anything you want to remember..."
+            ></textarea>
+
+            <label class="pin-note-label">
+                <input type="checkbox" id="personal-note-pinned">
+                Pin this note
+            </label>
+
+            <p class="form-error" id="personal-note-error"></p>
+
+            <div class="modal-actions">
+                <button
+                    type="button"
+                    class="secondary-button"
+                    id="cancel-personal-note"
+                >
+                    Cancel
+                </button>
+                <button type="submit" class="primary-button" id="save-personal-note">
+                    Save note
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Workspace Settings Modal -->
+<div class="modal-backdrop hidden" id="workspace-modal">
+    <div class="task-modal">
+        <div class="modal-header">
+            <div>
+                <p class="eyebrow">MAKE IT YOURS</p>
+                <h2>Workspace settings</h2>
+            </div>
+            <button
+                type="button"
+                class="modal-close"
+                id="close-workspace-modal"
+                aria-label="Close"
+            >
+                ×
+            </button>
+        </div>
+
+        <form id="workspace-form">
+            <label for="display-name-input">Your display name</label>
+            <input
+                id="display-name-input"
+                type="text"
+                maxlength="60"
+                placeholder="Your name"
+                required
+            >
+
+            <label for="workspace-name-input">Workspace name</label>
+            <input
+                id="workspace-name-input"
+                type="text"
+                maxlength="60"
+                placeholder="My Workspace"
+                required
+            >
+
+            <div class="modal-actions">
+                <button
+                    type="button"
+                    class="secondary-button"
+                    id="cancel-workspace-modal"
+                >
+                    Cancel
+                </button>
+                <button type="submit" class="primary-button">
+                    Save changes
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+    <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
     <script src="app.js"></script>
 </body>

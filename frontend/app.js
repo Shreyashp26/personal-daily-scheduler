@@ -1,109 +1,434 @@
-let tasks = [];
-let currentView = "today";
-let selectedDate = "";
-let selectedStatus = "all";
-let plannerView = "list";
-let weekOffset = 0;
-let monthOffset = 0;
-let searchQuery = "";
+// =====================================================================
+// Daylight - frontend
+//
+// This file is deliberately "thin": it draws what the API returns and
+// sends what the user types. It does NOT filter, search, sort, total up,
+// build calendar grids or decide reminders. That work lives in the
+// FastAPI backend, so there is one source of truth for every number.
+//
+// If an endpoint fails, the page shows a yellow notice and falls back to
+// a simpler behaviour where possible.
+// =====================================================================
+
+// Default backend address. To use another port, open the page like:
+//   http://127.0.0.1:5500/?api=http://127.0.0.1:8001
+const API_BASE_URL =
+    new URLSearchParams(location.search).get("api") || "http://127.0.0.1:8000";
+const $ = id => document.getElementById(id);
+
+const state = {
+    tasks: [],
+    view: "today",
+    plannerView: "list",
+    weekOffset: 0,
+    monthOffset: 0,
+    selectedDate: "",
+    status: "all",
+    priority: "all",
+    q: ""
+};
+
+let editingTaskId = null;
+let refreshToken = 0;
+
+
+// ---------------------------------------------------------------------
+// Small helpers (formatting only - no business rules)
+// ---------------------------------------------------------------------
+const pad = n => String(n).padStart(2, "0");
+
+function localDateString(date = new Date()) {
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function parseLocalDate(dateString) {
+    const [year, month, day] = dateString.split("-").map(Number);
+    return new Date(year, month - 1, day);
+}
+
+function addDays(dateString, days) {
+    const date = parseLocalDate(dateString);
+    date.setDate(date.getDate() + days);
+    return localDateString(date);
+}
+
+function localDateTimeString(date = new Date()) {
+    return `${localDateString(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
 
 function formatTime(time) {
     const [hour, minute] = time.split(":").map(Number);
     const suffix = hour >= 12 ? "PM" : "AM";
-    const displayHour = hour % 12 || 12;
-    return `${displayHour}:${String(minute).padStart(2, "0")} ${suffix}`;
-}
-
-function getDurationMinutes(start, end) {
-    const [startHour, startMinute] = start.split(":").map(Number);
-    const [endHour, endMinute] = end.split(":").map(Number);
-
-    return (endHour * 60 + endMinute) - (startHour * 60 + startMinute);
+    return `${hour % 12 || 12}:${pad(minute)} ${suffix}`;
 }
 
 function formatDuration(minutes) {
-    const hours = Math.floor(minutes / 60);
-    const remainingMinutes = minutes % 60;
-    return `${hours}h ${String(remainingMinutes).padStart(2, "0")}m`;
+    const total = Math.round(minutes);
+    return `${Math.floor(total / 60)}h ${pad(total % 60)}m`;
 }
 
-
-function getWeekDates(offset = weekOffset) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const dayOfWeek = today.getDay();
-    const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-
-    const monday = new Date(today);
-    monday.setDate(today.getDate() + mondayOffset + offset * 7);
-
-    const dates = [];
-
-    for (let i = 0; i < 7; i++) {
-        const date = new Date(monday);
-        date.setDate(monday.getDate() + i);
-        dates.push(getLocalDateString(date));
-    }
-
-    return dates;
-}
-
-function formatWeekRange(dates) {
-    const first = new Date(`${dates[0]}T00:00:00`);
-    const last = new Date(`${dates[6]}T00:00:00`);
-
-    const firstLabel = first.toLocaleDateString("en-IE", {
+function formatShortDate(dateString) {
+    return parseLocalDate(dateString).toLocaleDateString("en-IE", {
         day: "numeric",
         month: "short"
     });
-
-    const lastLabel = last.toLocaleDateString("en-IE", {
-        day: "numeric",
-        month: "short",
-        year: "numeric"
-    });
-
-    return `${firstLabel} – ${lastLabel}`;
 }
 
-function renderWeeklyOverview(weekDates) {
-    const todayString = getLocalDateString();
+function formatTaskDateHeading(dateString) {
+    const taskDate = parseLocalDate(dateString);
+    const today = parseLocalDate(localDateString());
+    const diff = Math.round((taskDate - today) / 86400000);
+    const label = taskDate.toLocaleDateString("en-IE", {
+        weekday: "short", day: "numeric", month: "short"
+    });
+
+    if (diff === 1) return `Tomorrow · ${label}`;
+    if (diff > 1 && diff < 7) return `In ${diff} days · ${label}`;
+    if (diff === 7) return `Next week · ${label}`;
+
+    return taskDate.toLocaleDateString("en-IE", {
+        weekday: "long", day: "numeric", month: "long", year: "numeric"
+    });
+}
+
+function groupByDate(tasks) {
+    // Presentation only: the list is already sorted by the API.
+    const groups = new Map();
+    tasks.forEach(task => {
+        if (!groups.has(task.task_date)) groups.set(task.task_date, []);
+        groups.get(task.task_date).push(task);
+    });
+    return groups;
+}
+
+
+// ---------------------------------------------------------------------
+// API helper
+// ---------------------------------------------------------------------
+async function api(path, { method = "GET", body } = {}) {
+    try {
+        const response = await fetch(API_BASE_URL + path, {
+            method,
+            headers: body ? { "Content-Type": "application/json" } : undefined,
+            body: body ? JSON.stringify(body) : undefined
+        });
+
+        let data = null;
+        try { data = await response.json(); } catch (_) { /* not JSON */ }
+
+        return { ok: response.ok, status: response.status, data };
+    } catch (error) {
+        return { ok: false, status: 0, data: null, networkError: true };
+    }
+}
+
+function errorMessage(result, fallback = "Something went wrong") {
+    if (result.networkError) {
+        return "Cannot reach the backend. Is uvicorn running on port 8000?";
+    }
+
+    const detail = result.data?.detail;
+
+    if (Array.isArray(detail)) return detail.map(item => item.msg).join(", ");
+    if (typeof detail === "string") return detail;
+    if (detail?.message) return detail.message;
+
+    return `${fallback} (HTTP ${result.status})`;
+}
+
+function query(params) {
+    const search = new URLSearchParams();
+
+    Object.entries(params).forEach(([key, value]) => {
+        if (value !== null && value !== undefined && value !== "") {
+            search.set(key, value);
+        }
+    });
+
+    const text = search.toString();
+    return text ? `?${text}` : "";
+}
+
+function errorBanner(title, result, extra = "") {
+    return `
+        <div class="notice-banner">
+            <strong>⚠️ ${escapeHtml(title)}</strong>
+            <p>${escapeHtml(errorMessage(result))}</p>
+            ${extra ? `<p>${extra}</p>` : ""}
+        </div>
+    `;
+}
+
+function store(key, value) {
+    try {
+        if (value === undefined) return localStorage.getItem(key);
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+    } catch (_) { /* storage unavailable */ }
+    return null;
+}
+
+function toast(message) {
+    const element = document.createElement("div");
+    element.className = "toast";
+    element.textContent = message;
+    $("toast-container").appendChild(element);
+    setTimeout(() => element.remove(), 8000);
+}
+
+
+// ---------------------------------------------------------------------
+// Loading data for the current view
+// ---------------------------------------------------------------------
+async function refresh() {
+    if (state.view === "notes") return;
+
+    const token = ++refreshToken;
+    const today = localDateString();
+    const banners = [];
+
+    let range = { from: null, to: null };
+    let calendar = null;
+
+    // 1) Work out which dates the current view covers.
+    //    Weekly / monthly ranges come from the backend.
+    if (state.view === "today") {
+        range = { from: today, to: today };
+    } else if (state.view === "upcoming") {
+        range = { from: addDays(today, 1), to: null };
+    } else if (state.view === "weekly") {
+        const result = await api(
+            "/calendar/week" + query({ date: addDays(today, state.weekOffset * 7) })
+        );
+
+        if (token !== refreshToken) return;
+
+        if (!result.ok || !Array.isArray(result.data?.days)) {
+            return showViewProblem(
+                errorBanner("GET /calendar/week failed", result)
+            );
+        }
+
+        calendar = result.data;
+        range = { from: calendar.start_date, to: calendar.end_date };
+    } else if (state.view === "monthly") {
+        const target = new Date(
+            new Date().getFullYear(),
+            new Date().getMonth() + state.monthOffset,
+            1
+        );
+
+        const result = await api("/calendar/month" + query({
+            year: target.getFullYear(),
+            month: target.getMonth() + 1
+        }));
+
+        if (token !== refreshToken) return;
+
+        if (!result.ok || !Array.isArray(result.data?.days)) {
+            return showViewProblem(
+                errorBanner("GET /calendar/month failed", result)
+            );
+        }
+
+        calendar = result.data;
+        range = { from: calendar.month_start, to: calendar.month_end };
+    }
+
+    if (state.selectedDate) {
+        range = { from: state.selectedDate, to: state.selectedDate };
+    }
+
+    // 2) The task list. Falls back to "all tasks" if search fails.
+    const searchResult = await api("/tasks/search" + query({
+        date_from: range.from,
+        date_to: range.to,
+        status: state.status === "all" ? null : state.status,
+        priority: state.priority === "all" ? null : state.priority,
+        q: state.q,
+        limit: 500
+    }));
+
+    let tasks;
+
+    if (searchResult.ok && Array.isArray(searchResult.data)) {
+        tasks = searchResult.data;
+    } else {
+        const everything = await api("/tasks/");
+        tasks = everything.ok ? everything.data : [];
+
+        banners.push(errorBanner("GET /tasks/search failed",
+            searchResult,
+            "Showing <strong>every</strong> task, unfiltered, so the app stays usable."
+        ));
+    }
+
+    // 3) Summary numbers
+    const statsResult = await api("/tasks/stats" + query({
+        date_from: range.from,
+        date_to: range.to
+    }));
+
+    if (token !== refreshToken) return;
+
+    state.tasks = tasks;
+
+    const statsOk = statsResult.ok && typeof statsResult.data?.total_tasks === "number";
+    $("stats-banner").innerHTML = statsOk
+        ? ""
+        : errorBanner("GET /tasks/stats failed", statsResult);
+
+    $("list-banner").innerHTML = banners.join("");
+
+    renderChrome(calendar);
+    renderSummary(statsOk ? statsResult.data : null);
+    renderBody(calendar);
+}
+
+function showViewProblem(bannerHtml) {
+    state.tasks = [];
+    $("list-banner").innerHTML = bannerHtml;
+    $("task-list").innerHTML = "";
+    $("stats-banner").innerHTML = "";
+    renderChrome(null);
+    renderSummary(null);
+}
+
+
+// ---------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------
+function renderChrome(calendar) {
+    const headings = {
+        today: ["Today’s plan", "Keep your day intentional and balanced."],
+        upcoming: ["Upcoming tasks", "See what’s coming up and plan ahead."],
+        all: ["All tasks", "Your complete task schedule."],
+        weekly: ["Weekly overview", "Plan and track your week at a glance."],
+        monthly: ["Monthly overview", "See your schedule and plan the month ahead."]
+    };
+
+    const [title, subtitle] = headings[state.view] || headings.today;
+    $("planner-title").textContent = title;
+    $("planner-subtitle").textContent = subtitle;
+
+    const isWeekly = state.view === "weekly";
+    const isMonthly = state.view === "monthly";
+
+    $("week-navigation").hidden = !isWeekly;
+    $("month-navigation").hidden = !isMonthly;
+    $("date-filter-wrapper").hidden = state.view !== "all";
+
+    if (isWeekly && calendar) {
+        $("week-range").textContent =
+            `${formatShortDate(calendar.start_date)} – ` +
+            parseLocalDate(calendar.end_date).toLocaleDateString("en-IE", {
+                day: "numeric", month: "short", year: "numeric"
+            });
+    }
+
+    if (isMonthly && calendar) {
+        $("month-range").textContent = new Date(calendar.year, calendar.month - 1, 1)
+            .toLocaleDateString("en-IE", { month: "long", year: "numeric" });
+    }
+
+    $("clear-filters").hidden =
+        state.selectedDate === "" &&
+        state.status === "all" &&
+        state.priority === "all";
+}
+
+function renderSummary(stats) {
+    const labels = {
+        today: ["Daily progress", "Planned focus", "Time set aside for today"],
+        upcoming: ["Upcoming progress", "Planned focus", "Time scheduled for upcoming tasks"],
+        all: ["Overall progress", "Total planned time", "Time scheduled across all tasks"],
+        weekly: ["Weekly progress", "Weekly focus", "Time scheduled this week"],
+        monthly: ["Monthly progress", "Monthly focus", "Time scheduled this month"]
+    };
+
+    const [progressLabel, focusLabel, focusNote] = labels[state.view] || labels.today;
+    const cardLabels = document.querySelectorAll(".overview-card .card-label");
+
+    cardLabels[0].textContent = progressLabel;
+    cardLabels[1].textContent = focusLabel;
+    cardLabels[2].textContent = "Tasks remaining";
+    document.querySelectorAll(".overview-card .card-footnote")[0].textContent = focusNote;
+
+    const percentage = stats ? Math.round(stats.completion_percentage) : 0;
+
+    $("total-count").textContent = stats ? stats.total_tasks : "–";
+    $("completed-count").textContent = stats ? stats.completed_tasks : "–";
+    $("remaining-count").textContent = stats ? stats.remaining_tasks : "–";
+    $("progress-percent").textContent = stats ? `${percentage}%` : "–";
+    $("planned-time").textContent = stats ? formatDuration(stats.planned_minutes) : "–";
+
+    const count = stats ? stats.total_tasks : state.tasks.length;
+    $("task-count").textContent = `${count} ${count === 1 ? "task" : "tasks"}`;
+
+    const circumference = 2 * Math.PI * 31;
+    const ring = $("progress-ring");
+    ring.style.strokeDasharray = circumference;
+    ring.style.strokeDashoffset = circumference - (percentage / 100) * circumference;
+}
+
+function renderBody(calendar) {
+    const list = $("task-list");
+
+    if (state.view === "monthly" && calendar) {
+        list.innerHTML = renderMonthGrid(calendar);
+        return;
+    }
+
+    const header = state.view === "weekly" && calendar ? renderWeekCards(calendar) : "";
+
+    if (state.plannerView === "timeline") {
+        list.innerHTML = header + renderTimeline(state.tasks);
+        return;
+    }
+
+    if (state.view === "upcoming" && state.tasks.length) {
+        list.innerHTML = [...groupByDate(state.tasks)].map(([date, tasks]) => `
+            <section class="task-date-group">
+                <h3 class="task-date-heading">${escapeHtml(formatTaskDateHeading(date))}</h3>
+                <div class="task-date-group-list">
+                    ${tasks.map(renderTaskRow).join("")}
+                </div>
+            </section>
+        `).join("");
+        return;
+    }
+
+    list.innerHTML = header + (state.tasks.length
+        ? state.tasks.map(renderTaskRow).join("")
+        : `<div class="empty-state"><p>No tasks to show for this view.</p></div>`);
+}
+
+function renderWeekCards(calendar) {
+    const today = localDateString();
 
     return `
         <div class="weekly-overview">
-            ${weekDates.map(dateString => {
-                const [year, month, day] = dateString.split("-").map(Number);
-                const date = new Date(year, month - 1, day);
-
-                const dayTasks = tasks
-                    .filter(task => task.task_date === dateString)
-                    .sort((a, b) => a.start.localeCompare(b.start));
-
-                const plannedMinutes = dayTasks.reduce(
-                    (total, task) =>
-                        total + getDurationMinutes(task.start, task.end),
-                    0
-                );
-
-                const dayName = date.toLocaleDateString("en-IE", {
-                    weekday: "short"
-                });
-
-                const dateLabel = date.toLocaleDateString("en-IE", {
-                    day: "numeric",
-                    month: "short"
-                });
-
+            ${calendar.days.map(day => {
+                const date = parseLocalDate(day.date);
                 return `
-                    <button
-                        type="button"
-                        class="weekly-day-card ${dateString === todayString ? "today" : ""}"
-                        data-week-date="${dateString}">
-                        <span class="weekly-day-name">${dayName}</span>
-                        <strong>${dateLabel}</strong>
-                        <span>${dayTasks.length} tasks</span>
-                        <span>${formatDuration(plannedMinutes)} planned</span>
+                    <button type="button"
+                        class="weekly-day-card ${day.date === today ? "today" : ""}"
+                        data-day-date="${escapeHtml(day.date)}">
+                        <span class="weekly-day-name">
+                            ${date.toLocaleDateString("en-IE", { weekday: "short" })}
+                        </span>
+                        <strong>${escapeHtml(formatShortDate(day.date))}</strong>
+                        <span>${day.task_count} tasks</span>
+                        <span>${formatDuration(day.planned_minutes)} planned</span>
                     </button>
                 `;
             }).join("")}
@@ -111,1091 +436,951 @@ function renderWeeklyOverview(weekDates) {
     `;
 }
 
-function updateMonthNavigation() {
-    const navigation = document.getElementById("month-navigation");
-    const rangeLabel = document.getElementById("month-range");
-
-    const isMonthly = currentView === "monthly";
-    navigation.hidden = !isMonthly;
-
-    if (isMonthly) {
-        rangeLabel.textContent = getMonthDates().monthName;
-    }
-}
-
-function getMonthDates(offset = monthOffset) {
-    const today = new Date();
-
-    const firstDay = new Date(
-        today.getFullYear(),
-        today.getMonth() + offset,
-        1
-    );
-
-    const lastDay = new Date(
-        firstDay.getFullYear(),
-        firstDay.getMonth() + 1,
-        0
-    );
-
-    return {
-        year: firstDay.getFullYear(),
-        month: firstDay.getMonth(),
-        firstDate: getLocalDateString(firstDay),
-        lastDate: getLocalDateString(lastDay),
-        monthName: firstDay.toLocaleDateString("en-IE", {
-            month: "long",
-            year: "numeric"
-        })
-    };
-}
-
-function getMonthGridDates() {
-    const { year, month } = getMonthDates();
-
-    const firstDay = new Date(year, month, 1);
-    const mondayOffset = firstDay.getDay() === 0
-        ? 6
-        : firstDay.getDay() - 1;
-
-    const gridStart = new Date(year, month, 1 - mondayOffset);
-
-    return Array.from({ length: 42 }, (_, index) => {
-        const date = new Date(gridStart);
-        date.setDate(gridStart.getDate() + index);
-        return getLocalDateString(date);
-    });
-}
-
-function renderMonthlyOverview() {
-    const monthInfo = getMonthDates();
-    const gridDates = getMonthGridDates();
-    const todayString = getLocalDateString();
-
+function renderMonthGrid(calendar) {
+    const today = localDateString();
     const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
     return `
         <div class="monthly-calendar">
             <div class="monthly-weekdays">
-                ${weekdays.map(day => `<span>${day}</span>`).join("")}
+                ${weekdays.map(name => `<span>${name}</span>`).join("")}
             </div>
-
             <div class="monthly-grid">
-                ${gridDates.map(dateString => {
-                    const dayTasks = tasks
-                        .filter(task => task.task_date === dateString)
-                        .sort((a, b) => a.start.localeCompare(b.start));
-
-                    const dayNumber = Number(dateString.slice(-2));
-                    const isCurrentMonth =
-                        dateString.startsWith(
-                            `${monthInfo.year}-${String(monthInfo.month + 1).padStart(2, "0")}`
-                        );
-
-                    const visibleTasks = dayTasks.slice(0, 3);
-
-                    return `
-                        <button
-                            type="button"
-                            class="monthly-day ${isCurrentMonth ? "" : "outside-month"} ${dateString === todayString ? "today" : ""}"
-                            data-month-date="${dateString}">
-                            <span class="monthly-day-number">${dayNumber}</span>
-
-                            <span class="monthly-task-count">
-                                ${dayTasks.length ? `${dayTasks.length} ${dayTasks.length === 1 ? "task" : "tasks"}` : ""}
-                            </span>
-
-                            <span class="monthly-task-list">
-                                ${visibleTasks.map(task => `
-                                    <span class="monthly-task ${task.status}">
-                                        ${formatTime(task.start)} ${task.name}
-                                    </span>
-                                `).join("")}
-
-                                ${dayTasks.length > 3
-                                    ? `<span class="monthly-more">+${dayTasks.length - 3} more</span>`
-                                    : ""}
-                            </span>
-                        </button>
-                    `;
-                }).join("")}
+                ${calendar.days.map(day => `
+                    <button type="button"
+                        class="monthly-day ${day.in_current_month ? "" : "outside-month"} ${day.date === today ? "today" : ""}"
+                        data-day-date="${escapeHtml(day.date)}">
+                        <span class="monthly-day-number">${Number(day.date.slice(-2))}</span>
+                        <span class="monthly-task-count">
+                            ${day.task_count ? `${day.task_count} ${day.task_count === 1 ? "task" : "tasks"}` : ""}
+                        </span>
+                        <span class="monthly-task-list">
+                            ${day.tasks.map(task => `
+                                <span class="monthly-task ${escapeHtml(task.status)}">
+                                    ${escapeHtml(formatTime(task.start_time))} ${escapeHtml(task.name)}
+                                </span>
+                            `).join("")}
+                            ${day.more_count > 0
+                                ? `<span class="monthly-more">+${day.more_count} more</span>`
+                                : ""}
+                        </span>
+                    </button>
+                `).join("")}
             </div>
         </div>
     `;
 }
 
-function getFilteredTasks() {
-    const todayString = getLocalDateString();
-    const weekDates = getWeekDates();
-    const mondayString = weekDates[0];
-    const sundayString = weekDates[6];
-
-    return tasks
-        .filter(task => {
-            let matchesView = true;
-
-            if (currentView === "today") {
-                matchesView = task.task_date === todayString;
-            } else if (currentView === "upcoming") {
-                matchesView = task.task_date > todayString;
-            } else if (currentView === "weekly") {
-                matchesView =
-                    task.task_date >= mondayString &&
-                    task.task_date <= sundayString;
-            } else if (currentView === "monthly") {
-                const monthInfo = getMonthDates();
-
-                matchesView =
-                    task.task_date >= monthInfo.firstDate &&
-                    task.task_date <= monthInfo.lastDate;
-            }
-
-            const matchesDate =
-                !selectedDate || task.task_date === selectedDate;
-
-            const matchesStatus =
-                selectedStatus === "all" ||
-                task.status === selectedStatus;
-
-            // Search by task name
-            const matchesSearch =
-                !searchQuery ||
-                task.name.toLowerCase().includes(searchQuery);
-
-            return matchesView &&
-                matchesDate &&
-                matchesStatus &&
-                matchesSearch;
-        })
-        .sort((a, b) => {
-            if (a.task_date !== b.task_date) {
-                return a.task_date.localeCompare(b.task_date);
-            }
-            return a.start.localeCompare(b.start);
-        });
-}
-
-function renderTimeline(tasksToRender) {
-    if (tasksToRender.length === 0) {
-        return `
-            <div class="empty-state">
-                <p>No tasks to show for this view.</p>
-            </div>
-        `;
+function renderTimeline(tasks) {
+    if (!tasks.length) {
+        return `<div class="empty-state"><p>No tasks to show for this view.</p></div>`;
     }
-
-    const groupedTasks = {};
-
-    tasksToRender.forEach(task => {
-        if (!groupedTasks[task.task_date]) {
-            groupedTasks[task.task_date] = [];
-        }
-
-        groupedTasks[task.task_date].push(task);
-    });
-
-    const sortedDates = Object.keys(groupedTasks).sort((a, b) =>
-        a.localeCompare(b)
-    );
 
     return `
         <div class="timeline">
-            ${sortedDates.map(dateString => {
-                const dayTasks = groupedTasks[dateString].sort((a, b) =>
-                    a.start.localeCompare(b.start)
-                );
-
-                return `
-                    <section class="timeline-date-group">
-                        <h3 class="timeline-date-heading">
-                            ${formatTaskDateHeading(dateString)}
-                        </h3>
-
-                        <div class="timeline-day-items">
-                            ${dayTasks.map(task => `
-                                <div class="timeline-item ${task.status}">
-                                    <div class="timeline-time">
-                                        <span>${formatTime(task.start)}</span>
-                                        <span>${formatTime(task.end)}</span>
+            ${[...groupByDate(tasks)].map(([date, dayTasks]) => `
+                <section class="timeline-date-group">
+                    <h3 class="timeline-date-heading">${escapeHtml(formatTaskDateHeading(date))}</h3>
+                    <div class="timeline-day-items">
+                        ${dayTasks.map(task => `
+                            <div class="timeline-item ${escapeHtml(task.status)}">
+                                <div class="timeline-time">
+                                    <span>${formatTime(task.start_time)}</span>
+                                    <span>${formatTime(task.end_time)}</span>
+                                </div>
+                                <div class="timeline-line">
+                                    <span class="timeline-dot ${escapeHtml(task.status)}"></span>
+                                </div>
+                                <div class="timeline-card ${escapeHtml(task.status)}">
+                                    <div class="timeline-card-header">
+                                        <strong class="timeline-task-name">${escapeHtml(task.name)}</strong>
+                                        <span class="task-status ${escapeHtml(task.status)}">
+                                            ${escapeHtml(task.status.replace("_", " "))}
+                                        </span>
                                     </div>
-
-                                    <div class="timeline-line">
-                                        <span class="timeline-dot ${task.status}"></span>
-                                    </div>
-
-                                    <div class="timeline-card ${task.status}">
-                                        <div class="timeline-card-header">
-                                            <strong class="timeline-task-name">
-                                                ${task.name}
-                                            </strong>
-
-                                            <span class="task-status ${task.status}">
-                                                ${task.status.replace("_", " ")}
-                                            </span>
-                                        </div>
-
-                                        <div class="timeline-card-meta">
-                                            <span>${task.category}</span>
-                                            <span>·</span>
-                                            <span>
-                                                ${formatDuration(
-                                                    getDurationMinutes(task.start, task.end)
-                                                )} planned
-                                            </span>
-                                        </div>
+                                    <div class="timeline-card-meta">
+                                        <span>${formatDuration(task.planned_duration_minutes)} planned</span>
                                     </div>
                                 </div>
-                            `).join("")}
-                        </div>
-                    </section>
-                `;
-            }).join("")}
+                            </div>
+                        `).join("")}
+                    </div>
+                </section>
+            `).join("")}
         </div>
     `;
-}
-
-function getLocalDateString(date = new Date()) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-
-    return `${year}-${month}-${day}`;
-}
-
-function formatTaskDateHeading(dateString) {
-    // Parse as a local date to avoid timezone shifting
-    const [year, month, day] = dateString.split("-").map(Number);
-    const taskDate = new Date(year, month - 1, day);
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const tomorrow = new Date(today);
-    tomorrow.setDate(today.getDate() + 1);
-
-    const taskDay = new Date(taskDate);
-    taskDay.setHours(0, 0, 0, 0);
-
-    const dateLabel = taskDate.toLocaleDateString("en-IE", {
-        weekday: "short",
-        day: "numeric",
-        month: "short"
-    });
-
-    if (taskDay.getTime() === tomorrow.getTime()) {
-        return `Tomorrow · ${dateLabel}`;
-    }
-
-    const daysDifference = Math.round(
-        (taskDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-    );
-
-    if (daysDifference > 1 && daysDifference < 7) {
-        return `In ${daysDifference} days · ${dateLabel}`;
-    }
-
-    if (daysDifference === 7) {
-        return `Next week · ${dateLabel}`;
-    }
-
-    return taskDate.toLocaleDateString("en-IE", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric"
-    });
 }
 
 function renderTaskRow(task) {
+    const priority = task.priority || "medium";
+    const diff = task.time_difference_minutes;
+
+    const tracking =
+        task.status === "completed" && task.actual_duration_minutes != null
+            ? `<div class="task-meta task-time-tracking">
+                   <span>Actual: ${formatDuration(task.actual_duration_minutes)}</span>
+                   <span>·</span>
+                   <span>${
+                       diff > 0 ? `${formatDuration(diff)} under`
+                       : diff < 0 ? `${formatDuration(Math.abs(diff))} over`
+                       : "On time"
+                   }</span>
+               </div>`
+            : "";
+
+    const mainButton =
+        task.status === "pending"
+            ? `<button class="task-action-button" data-action="start" data-task-id="${task.id}">Start</button>`
+            : task.status === "in_progress"
+                ? `<button class="task-action-button" data-action="finish" data-task-id="${task.id}">Finish</button>`
+                : "";
+
+    const secondButton =
+        task.status === "completed"
+            ? `<button class="task-action-button" data-action="details" data-task-id="${task.id}">Details</button>`
+            : `<button class="task-action-button" data-action="edit" data-task-id="${task.id}">Edit</button>`;
+
     return `
         <div class="task-row ${task.status === "completed" ? "completed" : ""}">
             <div class="task-time">
-                ${formatTime(task.start)}<br>
-                <span style="color:#c0c3bb">${formatTime(task.end)}</span>
+                ${formatTime(task.start_time)}<br>
+                <span style="color:#c0c3bb">${formatTime(task.end_time)}</span>
             </div>
 
-            <button
-                class="task-check"
-                data-task-id="${task.id}"
-                aria-label="Mark task completed">
-            </button>
+            <button class="task-check" data-task-id="${task.id}" aria-label="Task"></button>
 
             <div>
-                <p class="task-name">${task.name}</p>
-
+                <p class="task-name">${escapeHtml(task.name)}</p>
+                ${task.notes ? `<p class="task-notes-preview">${escapeHtml(task.notes)}</p>` : ""}
+                <span class="priority-badge priority-${escapeHtml(priority)}">
+                    ${escapeHtml(priority.charAt(0).toUpperCase() + priority.slice(1))} priority
+                </span>
                 <div class="task-meta">
-                    <span class="task-tag ${task.tag}">${task.category}</span>
-                    <span>·</span>
-                    <span>
-                        ${formatDuration(getDurationMinutes(task.start, task.end))} planned
-                    </span>
+                    <span>${formatDuration(task.planned_duration_minutes)} planned</span>
+                    ${task.recurrence_id ? `<span>·</span><span>↻ repeats</span>` : ""}
                 </div>
-
-                ${
-                    task.status === "completed" &&
-                    task.actual_duration_minutes != null &&
-                    task.planned_duration_minutes != null
-                        ? `<div class="task-meta task-time-tracking">
-                            <span>
-                                Actual: ${formatDuration(task.actual_duration_minutes)}
-                            </span>
-                            <span>·</span>
-                            <span>
-                                ${
-                                    task.time_difference_minutes > 0
-                                        ? `${formatDuration(task.time_difference_minutes)} under`
-                                        : task.time_difference_minutes < 0
-                                            ? `${formatDuration(Math.abs(task.time_difference_minutes))} over`
-                                            : "On time"
-                                }
-                            </span>
-                        </div>`
-                        : ""
-                }
+                ${tracking}
             </div>
 
             <div class="task-actions">
-                <span class="task-status ${task.status}">
-                    ${task.status.replace("_", " ")}
+                <span class="task-status ${escapeHtml(task.status)}">
+                    ${escapeHtml(task.status.replace("_", " "))}
                 </span>
-
-                ${
-                    task.status === "pending"
-                        ? `<button
-                            class="task-action-button"
-                            data-action="start"
-                            data-task-id="${task.id}">
-                            Start
-                        </button>`
-                        : task.status === "in_progress"
-                            ? `<button
-                                class="task-action-button"
-                                data-action="finish"
-                                data-task-id="${task.id}">
-                                Finish
-                            </button>`
-                            : ""
-                }
-
-                ${
-                    task.status !== "completed"
-                        ? `<button
-                            class="task-action-button"
-                            data-action="edit"
-                            data-task-id="${task.id}">
-                            Edit
-                        </button>`
-                        : ""
-                }
-
-                ${
-                    task.status === "completed"
-                        ? `<button
-                            class="task-action-button"
-                            data-action="details"
-                            data-task-id="${task.id}">
-                            Details
-                        </button>`
-                        : ""
-                }
-
-                <button
-                    class="task-action-button delete-button"
-                    data-action="delete"
-                    data-task-id="${task.id}">
-                    Delete
-                </button>
+                ${mainButton}
+                ${secondButton}
+                <button class="task-action-button delete-button" data-action="delete" data-task-id="${task.id}">Delete</button>
             </div>
         </div>
     `;
 }
 
-function updateWeeklyNavigation() {
-    const navigation = document.getElementById("week-navigation");
-    const rangeLabel = document.getElementById("week-range");
 
-    const isWeekly = currentView === "weekly";
-    navigation.hidden = !isWeekly;
+// ---------------------------------------------------------------------
+// Navigation / pages
+// ---------------------------------------------------------------------
+function setView(view, { keepDate = false } = {}) {
+    state.view = view;
 
-    if (isWeekly) {
-        rangeLabel.textContent = formatWeekRange(getWeekDates());
-    }
-}
-
-function updatePlannerHeading() {
-    const title = document.getElementById("planner-title");
-    const subtitle = document.getElementById("planner-subtitle");
-
-    const headings = {
-        today: {
-            title: "Today’s plan",
-            subtitle: "Keep your day intentional and balanced."
-        },
-        upcoming: {
-            title: "Upcoming tasks",
-            subtitle: "See what’s coming up and plan ahead."
-        },
-        all: {
-            title: "All tasks",
-            subtitle: "Your complete task schedule."
-        },
-        weekly: {
-            title: "Weekly overview",
-            subtitle: "Plan and track your week at a glance."
-        },
-        monthly: {
-            title: "Monthly overview",
-            subtitle: "See your schedule and plan the month ahead."
-        }
-    };
-
-    const heading = headings[currentView] || headings.today;
-
-    title.textContent = heading.title;
-    subtitle.textContent = heading.subtitle;
-}
-
-function updateFilterVisibility() {
-    const dateWrapper = document.getElementById("date-filter-wrapper");
-    const clearButton = document.getElementById("clear-filters");
-
-    // Date filtering is useful in All tasks only.
-    // Weekly day-card selection can still apply a hidden date filter.
-    const showDateFilter = currentView === "all";
-
-    dateWrapper.hidden = !showDateFilter;
-
-    const hasActiveFilter =
-        selectedDate !== "" || selectedStatus !== "all";
-
-    clearButton.hidden = !hasActiveFilter;
-}
-
-function renderTasks() {
-    const taskList = document.getElementById("task-list");
-    updateWeeklyNavigation();
-    updatePlannerHeading();
-    updateFilterVisibility();
-    updateMonthNavigation();
-    const filteredTasks = getFilteredTasks();
-
-    // TIMELINE VIEW
-    if (plannerView === "timeline") {
-        const sortedTasks = [...filteredTasks].sort((a, b) => {
-            if (a.task_date !== b.task_date) {
-                return a.task_date.localeCompare(b.task_date);
-            }
-
-            return a.start.localeCompare(b.start);
-        });
-
-        const weeklyHeader = currentView === "weekly"
-            ? renderWeeklyOverview(getWeekDates())
-            : "";
-
-        taskList.innerHTML = weeklyHeader + renderTimeline(sortedTasks);
-        updateSummary();
-        return;
-    }
-
-    // MONTHLY VIEW
-    if (currentView === "monthly") {
-        taskList.innerHTML = renderMonthlyOverview();
-        updateSummary();
-        return;
-    }
-
-    // UPCOMING VIEW: group tasks by date
-    if (currentView === "upcoming" && filteredTasks.length > 0) {
-        const groupedTasks = {};
-
-        filteredTasks.forEach(task => {
-            if (!groupedTasks[task.task_date]) {
-                groupedTasks[task.task_date] = [];
-            }
-
-            groupedTasks[task.task_date].push(task);
-        });
-
-        taskList.innerHTML = Object.keys(groupedTasks)
-            .sort((a, b) => a.localeCompare(b))
-            .map(dateString => `
-                <section class="task-date-group">
-                    <h3 class="task-date-heading">
-                        ${formatTaskDateHeading(dateString)}
-                    </h3>
-
-                    <div class="task-date-group-list">
-                        ${groupedTasks[dateString]
-                            .sort((a, b) => a.start.localeCompare(b.start))
-                            .map(task => renderTaskRow(task))
-                            .join("")}
-                    </div>
-                </section>
-            `)
-            .join("");
-
-        updateSummary();
-        return;
-    }
-
-    // OTHER LIST VIEWS
-    const weeklyHeader = currentView === "weekly"
-        ? renderWeeklyOverview(getWeekDates())
-        : "";
-
-    taskList.innerHTML = weeklyHeader + filteredTasks
-        .map(task => renderTaskRow(task))
-        .join("");
-
-    updateSummary();
-}
-
-
-// Task creation modal and API connection
-const API_BASE_URL = "http://127.0.0.1:8000";
-let editingTaskId = null;
-
-
-function updateSummary() {
-    const todayString = getLocalDateString();
-    const weekDates = getWeekDates();
-
-    // Select tasks based on the current sidebar view
-    let summaryTasks = [];
-
-    if (currentView === "today") {
-        summaryTasks = tasks.filter(task => task.task_date === todayString);
-    } else if (currentView === "upcoming") {
-        summaryTasks = tasks.filter(task => task.task_date > todayString);
-    } else if (currentView === "weekly") {
-        summaryTasks = tasks.filter(
-            task =>
-                task.task_date >= weekDates[0] &&
-                task.task_date <= weekDates[6]
-        );
-    } else {
-        // All tasks
-        summaryTasks = [...tasks];
-    }
-
-    const total = summaryTasks.length;
-
-    const completed = summaryTasks.filter(
-        task => task.status === "completed"
-    ).length;
-
-    const remaining = summaryTasks.filter(
-        task => task.status !== "completed"
-    ).length;
-
-    const plannedMinutes = summaryTasks.reduce(
-        (totalMinutes, task) =>
-            totalMinutes + getDurationMinutes(task.start, task.end),
-        0
-    );
-
-    const percentage =
-        total === 0 ? 0 : Math.round((completed / total) * 100);
-
-    // Update summary values
-    document.getElementById("total-count").textContent = total;
-    document.getElementById("completed-count").textContent = completed;
-    document.getElementById("remaining-count").textContent = remaining;
-    document.getElementById("progress-percent").textContent = `${percentage}%`;
-    document.getElementById("planned-time").textContent =
-        formatDuration(plannedMinutes);
-
-    document.getElementById("task-count").textContent =
-        `${total} ${total === 1 ? "task" : "tasks"}`;
-
-    // Update progress ring
-    const circumference = 2 * Math.PI * 31;
-    const offset = circumference - (percentage / 100) * circumference;
-
-    const progressRing = document.getElementById("progress-ring");
-    progressRing.style.strokeDasharray = circumference;
-    progressRing.style.strokeDashoffset = offset;
-
-    // Update labels based on selected view
-    const labels = {
-        today: {
-            progress: "Daily progress",
-            focus: "Planned focus",
-            focusNote: "Time set aside for today",
-            remaining: "Tasks remaining"
-        },
-        upcoming: {
-            progress: "Upcoming progress",
-            focus: "Planned focus",
-            focusNote: "Time scheduled for upcoming tasks",
-            remaining: "Tasks remaining"
-        },
-        all: {
-            progress: "Overall progress",
-            focus: "Total planned time",
-            focusNote: "Time scheduled across all tasks",
-            remaining: "Tasks remaining"
-        },
-        weekly: {
-            progress: "Weekly progress",
-            focus: "Weekly focus",
-            focusNote: "Time scheduled this week",
-            remaining: "Tasks remaining"
-        }
-    };
-
-    const currentLabels = labels[currentView] || labels.today;
-
-    document.querySelector(".progress-card .card-label").textContent =
-        currentLabels.progress;
-
-    document.querySelectorAll(".overview-card .card-label")[1].textContent =
-        currentLabels.focus;
-
-    document.querySelectorAll(".overview-card .card-label")[2].textContent =
-        currentLabels.remaining;
-
-    document.querySelectorAll(".overview-card .card-footnote")[0].textContent =
-        currentLabels.focusNote;
-}
-
-function setTodayDate() {
-    const today = new Date();
-    const formattedDate = today.toLocaleDateString("en-IE", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric"
+    document.querySelectorAll(".nav-item").forEach(item => {
+        item.classList.toggle("active", item.dataset.view === view);
     });
 
-    document.getElementById("today-date").textContent = formattedDate.toUpperCase();
+    if (!keepDate) {
+        state.selectedDate = "";
+        $("filter-date").value = "";
+    }
+
+    const isNotes = view === "notes";
+    const isToday = view === "today";
+    const isPlanner = !isNotes;
+
+    const show = (id, visible, display = "") => {
+        const element = $(id);
+        if (element) element.style.display = visible ? display : "none";
+    };
+
+    show("dashboard-heading", isPlanner);
+    show("overview-grid", isPlanner);
+    show("stats-banner", isPlanner);
+    show("planner-section", isPlanner);
+    show("personal-panels", isToday);
+    show("quote-card", isToday);
+    show("workspace-notes-page", isNotes, "block");
+
+    $("breadcrumb-view").textContent =
+        document.querySelector(`.nav-item[data-view="${view}"]`)?.textContent.trim() || "";
+
+    if (isNotes) loadNotes();
+    else refresh();
 }
-
-
-
-
-
-// Light / dark theme toggle
-const themeToggle = document.getElementById("theme-toggle");
-const themeIcon = document.getElementById("theme-icon");
-
-function applyTheme(theme) {
-    document.body.classList.toggle("dark-theme", theme === "dark");
-    themeIcon.textContent = theme === "dark" ? "☀" : "☾";
-    localStorage.setItem("daylight-theme", theme);
-}
-
-const savedTheme = localStorage.getItem("daylight-theme") || "light";
-applyTheme(savedTheme);
-
-themeToggle.addEventListener("click", () => {
-    const nextTheme = document.body.classList.contains("dark-theme")
-        ? "light"
-        : "dark";
-
-    applyTheme(nextTheme);
-});
-
-
-const taskModal = document.getElementById("task-modal");
-const taskForm = document.getElementById("task-form");
-const taskNameInput = document.getElementById("task-name");
-const taskDateInput = document.getElementById("task-date");
-const taskStartInput = document.getElementById("task-start");
-const taskEndInput = document.getElementById("task-end");
-const formError = document.getElementById("form-error");
-
-function openTaskModal(task = null) {
-    const modal = document.getElementById("task-modal");
-    const form = document.getElementById("task-form");
-    const title = document.getElementById("modal-title");
-    const submitButton = form.querySelector('button[type="submit"]');
-
-    editingTaskId = task ? task.id : null;
-
-    title.textContent = task ? "Edit Task" : "Add a New Task";
-    submitButton.textContent = task ? "Save Changes" : "Add Task";
-
-    document.getElementById("task-name").value = task ? task.name : "";
-    document.getElementById("task-date").value = task ? task.task_date : "";
-    document.getElementById("task-start").value = task ? task.start : "";
-    document.getElementById("task-end").value = task ? task.end : "";
-    document.getElementById("task-priority").value = task?.priority || "medium";
-
-    modal.classList.remove("hidden");
-    modal.classList.add("active");
-}
-
-const taskSearchInput = document.getElementById("task-search");
-
-taskSearchInput.addEventListener("input", () => {
-    searchQuery = taskSearchInput.value.trim().toLowerCase();
-    renderTasks();
-});
-
-
-document.getElementById("add-task-button").addEventListener("click", () => {
-    openTaskModal();
-});
-
-document.getElementById("add-task-inline").addEventListener("click", () => {
-    openTaskModal();
-});
-
-document.getElementById("close-modal").addEventListener("click", closeTaskModal);
-document.getElementById("cancel-modal").addEventListener("click", closeTaskModal);
-
-document.getElementById("filter-date").addEventListener("change", event => {
-    selectedDate = event.target.value;
-    renderTasks();
-});
-
-document.getElementById("filter-status").addEventListener("change", event => {
-    selectedStatus = event.target.value;
-    renderTasks();
-});
-
-document.getElementById("clear-filters").addEventListener("click", () => {
-    selectedDate = "";
-    selectedStatus = "all";
-
-    document.getElementById("filter-date").value = "";
-    document.getElementById("filter-status").value = "all";
-
-    renderTasks();
-});
 
 document.querySelectorAll(".nav-item[data-view]").forEach(item => {
     item.addEventListener("click", event => {
         event.preventDefault();
-
-        currentView = item.dataset.view;
-
-        document.querySelectorAll(".nav-item").forEach(navItem => {
-            navItem.classList.remove("active");
-        });
-
-        item.classList.add("active");
-
-        // Clear the date filter when changing sidebar views
-        selectedDate = "";
-        document.getElementById("filter-date").value = "";
-
-        renderTasks();
+        setView(item.dataset.view);
+        loadDailyPlan();
     });
 });
-
 
 document.querySelectorAll("[data-planner-view]").forEach(button => {
     button.addEventListener("click", () => {
-        plannerView = button.dataset.plannerView;
+        state.plannerView = button.dataset.plannerView;
 
-        document.querySelectorAll("[data-planner-view]").forEach(viewButton => {
-            viewButton.classList.toggle(
-                "active",
-                viewButton.dataset.plannerView === plannerView
-            );
+        document.querySelectorAll("[data-planner-view]").forEach(other => {
+            other.classList.toggle("active", other === button);
         });
 
-        renderTasks();
+        refresh();
     });
 });
 
-document.getElementById("previous-week").addEventListener("click", () => {
-    weekOffset--;
-    selectedDate = "";
-    document.getElementById("filter-date").value = "";
-    renderTasks();
+function changeOffset(key, delta) {
+    state[key] += delta;
+    state.selectedDate = "";
+    $("filter-date").value = "";
+    refresh();
+}
+
+$("previous-week").addEventListener("click", () => changeOffset("weekOffset", -1));
+$("next-week").addEventListener("click", () => changeOffset("weekOffset", 1));
+$("previous-month").addEventListener("click", () => changeOffset("monthOffset", -1));
+$("next-month").addEventListener("click", () => changeOffset("monthOffset", 1));
+
+// Clicking a day in the week / month view jumps to that day in "All tasks".
+$("task-list").addEventListener("click", event => {
+    const card = event.target.closest("[data-day-date]");
+    if (!card) return;
+
+    state.selectedDate = card.dataset.dayDate;
+    $("filter-date").value = state.selectedDate;
+    setView("all", { keepDate: true });
+    loadDailyPlan();
 });
 
-document.getElementById("next-week").addEventListener("click", () => {
-    weekOffset++;
-    selectedDate = "";
-    document.getElementById("filter-date").value = "";
-    renderTasks();
+
+// ---------------------------------------------------------------------
+// Filters (they only change `state`; the backend does the filtering)
+// ---------------------------------------------------------------------
+let searchTimer = null;
+
+$("task-search").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+        state.q = $("task-search").value.trim();
+        refresh();
+    }, 250);
+});
+
+$("filter-date").addEventListener("change", event => {
+    state.selectedDate = event.target.value;
+    refresh();
+    loadDailyPlan();
+});
+
+$("filter-status").addEventListener("change", event => {
+    state.status = event.target.value;
+    refresh();
+});
+
+$("priority-filter").addEventListener("change", event => {
+    state.priority = event.target.value;
+    refresh();
+});
+
+$("clear-filters").addEventListener("click", () => {
+    state.selectedDate = "";
+    state.status = "all";
+    state.priority = "all";
+    $("filter-date").value = "";
+    $("filter-status").value = "all";
+    $("priority-filter").value = "all";
+    refresh();
+    loadDailyPlan();
 });
 
 
-document.getElementById("task-list").addEventListener("click", event => {
-    const dayCard = event.target.closest("[data-month-date]");
+// ---------------------------------------------------------------------
+// Theme + notification permission
+// ---------------------------------------------------------------------
+function applyTheme(theme) {
+    document.body.classList.toggle("dark-theme", theme === "dark");
+    $("theme-icon").textContent = theme === "dark" ? "☀" : "☾";
+    store("daylight-theme", theme);
+}
 
-    if (!dayCard) return;
+applyTheme(store("daylight-theme") || "light");
 
-    selectedDate = dayCard.dataset.monthDate;
-    document.getElementById("filter-date").value = selectedDate;
+$("theme-toggle").addEventListener("click", () => {
+    applyTheme(document.body.classList.contains("dark-theme") ? "light" : "dark");
+});
 
-    // Switch to All tasks so the selected date is visible in the list
-    currentView = "all";
-
-    document.querySelectorAll(".nav-item").forEach(navItem => {
-        navItem.classList.toggle(
-            "active",
-            navItem.dataset.view === "all"
-        );
+if ("Notification" in window) {
+    $("notifications-button").addEventListener("click", async () => {
+        if (Notification.permission === "granted") {
+            toast("Browser notifications are already enabled.");
+        } else if (Notification.permission === "denied") {
+            toast("Notifications are blocked in your browser settings.");
+        } else {
+            const permission = await Notification.requestPermission();
+            toast(permission === "granted"
+                ? "Notifications enabled."
+                : "Notification permission was not granted.");
+        }
     });
+}
 
-    renderTasks();
-});
+function setTodayDate() {
+    $("today-date").textContent = new Date().toLocaleDateString("en-IE", {
+        weekday: "long", day: "numeric", month: "long", year: "numeric"
+    }).toUpperCase();
+}
 
-document.getElementById("previous-month").addEventListener("click", () => {
-    monthOffset--;
-    selectedDate = "";
-    document.getElementById("filter-date").value = "";
-    renderTasks();
-});
 
-document.getElementById("next-month").addEventListener("click", () => {
-    monthOffset++;
-    selectedDate = "";
-    document.getElementById("filter-date").value = "";
-    renderTasks();
-});
+// ---------------------------------------------------------------------
+// Task modal + form
+// ---------------------------------------------------------------------
+const taskModal = $("task-modal");
+const taskForm = $("task-form");
+const formError = $("form-error");
 
-// Details modal listeners
-document.getElementById("close-details-modal").addEventListener("click", closeDetailsModal);
+function openModal(modal) {
+    modal.classList.remove("hidden");
+    modal.classList.add("active");
+}
 
-document.getElementById("close-details-button").addEventListener("click", closeDetailsModal);
+function closeModal(modal) {
+    modal.classList.remove("active");
+    modal.classList.add("hidden");
+}
 
-document.getElementById("details-modal").addEventListener("click", event => {
-    if (event.target.id === "details-modal") {
-        closeDetailsModal();
+function openTaskModal(task = null) {
+    editingTaskId = task ? task.id : null;
+    resetRecurrenceSettings();
+
+    $("recurrence-section").hidden = Boolean(task);
+    $("modal-title").textContent = task ? "Edit Task" : "Add a New Task";
+    taskForm.querySelector('button[type="submit"]').textContent =
+        task ? "Save Changes" : "Add Task";
+
+    $("task-name").value = task ? task.name : "";
+    $("task-priority").value = task?.priority || "medium";
+    $("task-notes").value = task?.notes || "";
+    $("task-reminder").value =
+        task?.reminder_minutes != null ? String(task.reminder_minutes) : "none";
+
+    if (task) {
+        $("task-date").value = task.task_date;
+        $("task-start").value = task.start_time.slice(0, 5);
+        $("task-end").value = task.end_time.slice(0, 5);
+    } else {
+        // Convenience defaults: today, next half hour, one hour long.
+        const now = new Date();
+        const start = (Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30) % 1440;
+        const end = (start + 60) % 1440;
+        const clock = minutes => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+
+        $("task-date").value = localDateString();
+        $("task-start").value = clock(start);
+        $("task-end").value = clock(end);
     }
-});
 
+    openModal(taskModal);
+    scheduleRecurrencePreview();
+}
+
+function closeTaskModal() {
+    closeModal(taskModal);
+    taskForm.reset();
+    formError.textContent = "";
+    editingTaskId = null;
+}
+
+$("add-task-button").addEventListener("click", () => openTaskModal());
+$("add-task-inline").addEventListener("click", () => openTaskModal());
+$("close-modal").addEventListener("click", closeTaskModal);
+$("cancel-modal").addEventListener("click", closeTaskModal);
 taskModal.addEventListener("click", event => {
-    if (event.target === taskModal) {
-        closeTaskModal();
-    }
+    if (event.target === taskModal) closeTaskModal();
 });
+
+
+// ---- Recurrence controls (UI only; the backend generates the dates) -----
+const recurrenceFrequency = $("recurrence-frequency");
+const recurrenceEndType = $("recurrence-end-type");
+const recurrenceEndDate = $("recurrence-end-date");
+const recurrenceCount = $("recurrence-count");
+const recurrencePreview = $("recurrence-preview");
+
+function getSelectedRecurrenceDays() {
+    return Array.from(document.querySelectorAll(".weekday-picker input:checked"))
+        .map(input => Number(input.value));
+}
+
+function updateRecurrenceVisibility() {
+    const frequency = recurrenceFrequency.value;
+    const isRecurring = frequency !== "none";
+    const endType = recurrenceEndType.value;
+
+    $("recurrence-custom-options").hidden = frequency !== "custom";
+    $("recurrence-end-options").hidden = !isRecurring;
+    $("recurrence-end-date-group").hidden = endType !== "date";
+    $("recurrence-count-group").hidden = endType !== "count";
+
+    scheduleRecurrencePreview();
+}
+
+function resetRecurrenceSettings() {
+    recurrenceFrequency.value = "none";
+    recurrenceEndType.value = "date";
+    recurrenceEndDate.value = "";
+    recurrenceCount.value = "5";
+    document.querySelectorAll(".weekday-picker input").forEach(input => {
+        input.checked = false;
+    });
+    updateRecurrenceVisibility();
+}
+
+function buildRecurrenceData() {
+    const frequency = recurrenceFrequency.value;
+    const endType = recurrenceEndType.value;
+
+    return {
+        recurrence_frequency: frequency,
+        recurrence_interval: 1,
+        recurrence_days: frequency === "custom" ? getSelectedRecurrenceDays() : null,
+        recurrence_end_date: endType === "date" ? (recurrenceEndDate.value || null) : null,
+        recurrence_count: endType === "count" ? Number(recurrenceCount.value) || null : null
+    };
+}
+
+function buildTaskData() {
+    const reminder = $("task-reminder").value;
+
+    return {
+        name: $("task-name").value.trim(),
+        task_date: $("task-date").value,
+        start_time: `${$("task-start").value}:00`,
+        end_time: `${$("task-end").value}:00`,
+        priority: $("task-priority").value,
+        notes: $("task-notes").value.trim(),
+        reminder_minutes: reminder === "none" ? null : Number(reminder)
+    };
+}
+
+// Ask the backend what the series would look like.
+let previewTimer = null;
+let previewToken = 0;
+
+function scheduleRecurrencePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(updateRecurrencePreview, 300);
+}
+
+async function updateRecurrencePreview() {
+    if (recurrenceFrequency.value === "none") {
+        recurrencePreview.hidden = true;
+        return;
+    }
+
+    const token = ++previewToken;
+    const data = buildRecurrenceData();
+    const incomplete =
+        !$("task-date").value ||
+        (data.recurrence_frequency === "custom" && !data.recurrence_days.length) ||
+        (recurrenceEndType.value === "date" && !data.recurrence_end_date) ||
+        (recurrenceEndType.value === "count" && !data.recurrence_count);
+
+    recurrencePreview.hidden = false;
+
+    if (incomplete) {
+        recurrencePreview.textContent = "Choose the repeat options to see a preview.";
+        return;
+    }
+
+    const result = await api("/tasks/recurring/preview", {
+        method: "POST",
+        body: { ...buildTaskData(), ...data }
+    });
+
+    if (token !== previewToken) return;
+
+    if (result.ok && Array.isArray(result.data?.occurrences)) {
+        const { total, conflict_count, occurrences } = result.data;
+        const shown = occurrences.slice(0, 8);
+
+        recurrencePreview.innerHTML = `
+            <strong>${total} occurrence${total === 1 ? "" : "s"}</strong>
+            ${conflict_count ? ` · <span class="has-conflict">${conflict_count} conflict${conflict_count === 1 ? "" : "s"}</span>` : ""}
+            <ul>
+                ${shown.map(item => `
+                    <li class="${item.has_conflict ? "has-conflict" : ""}">
+                        ${escapeHtml(formatTaskDateHeading(item.date))}
+                        ${item.has_conflict
+                            ? ` – clashes with ${escapeHtml(item.conflicts.map(c => c.task_name).join(", "))}`
+                            : ""}
+                    </li>
+                `).join("")}
+                ${occurrences.length > shown.length ? `<li>… and ${occurrences.length - shown.length} more</li>` : ""}
+            </ul>
+        `;
+    } else if (result.status >= 400 && result.status < 500) {
+        recurrencePreview.textContent = errorMessage(result);
+    } else {
+        recurrencePreview.textContent =
+            `⚠️ Preview failed: ${errorMessage(result)}`;
+    }
+}
+
+recurrenceFrequency.addEventListener("change", updateRecurrenceVisibility);
+recurrenceEndType.addEventListener("change", updateRecurrenceVisibility);
+[recurrenceEndDate, recurrenceCount, $("task-date"), $("task-start"), $("task-end")]
+    .forEach(input => input.addEventListener("change", scheduleRecurrencePreview));
+recurrenceCount.addEventListener("input", scheduleRecurrencePreview);
+document.querySelectorAll(".weekday-picker input").forEach(input => {
+    input.addEventListener("change", scheduleRecurrencePreview);
+});
+
+
+// ---- Conflict modal (ordinary tasks) --------------------------------------
+function showConflictModal(conflicts) {
+    return new Promise(resolve => {
+        const modal = $("conflict-modal");
+        const list = $("conflict-list");
+
+        list.innerHTML = "";
+        conflicts.forEach(conflict => {
+            const item = document.createElement("div");
+            item.className = "conflict-item";
+
+            const name = document.createElement("p");
+            name.className = "conflict-item-name";
+            name.textContent = conflict.task_name;
+
+            const time = document.createElement("p");
+            time.className = "conflict-item-time";
+            time.textContent =
+                `${conflict.task_date} · ${formatTime(conflict.start_time)} – ${formatTime(conflict.end_time)}`;
+
+            item.append(name, time);
+            list.appendChild(item);
+        });
+
+        openModal(modal);
+
+        const finish = choice => {
+            closeModal(modal);
+            $("conflict-cancel").removeEventListener("click", onCancel);
+            $("conflict-continue").removeEventListener("click", onContinue);
+            modal.removeEventListener("click", onBackdrop);
+            resolve(choice);
+        };
+        const onCancel = () => finish(false);
+        const onContinue = () => finish(true);
+        const onBackdrop = event => { if (event.target === modal) finish(false); };
+
+        $("conflict-cancel").addEventListener("click", onCancel);
+        $("conflict-continue").addEventListener("click", onContinue);
+        modal.addEventListener("click", onBackdrop);
+    });
+}
+
+function recurringConflictPrompt(detail) {
+    const lines = Object.entries(detail.conflicts_by_date || {}).map(([date, conflicts]) =>
+        `${formatTaskDateHeading(date)}\n` +
+        conflicts.map(c => `• ${c.task_name} (${c.start_time.slice(0, 5)}–${c.end_time.slice(0, 5)})`).join("\n")
+    ).join("\n\n");
+
+    return prompt(
+        `Some dates in your recurring schedule have conflicts:\n\n${lines}\n\n` +
+        `${(detail.available_dates || []).length} occurrence(s) have no conflicts.\n\n` +
+        `1 - Schedule ALL occurrences anyway\n2 - Skip conflicting dates\n3 - Cancel`
+    );
+}
 
 taskForm.addEventListener("submit", async event => {
     event.preventDefault();
     formError.textContent = "";
 
-    const taskData = {
-        name: taskNameInput.value.trim(),
-        task_date: taskDateInput.value,
-        start_time: `${taskStartInput.value}:00`,
-        end_time: `${taskEndInput.value}:00`,
-        priority: document.getElementById("task-priority").value
-    };
-
-    if (taskData.end_time <= taskData.start_time) {
-        formError.textContent = "End time must be later than start time.";
-        return;
-    }
-
+    // No validation here on purpose: the backend is the authority and its
+    // error messages are shown below.
+    const isRecurring = recurrenceFrequency.value !== "none";
     const isEditing = editingTaskId !== null;
+    const taskData = buildTaskData();
+    const recurrenceData = isRecurring ? buildRecurrenceData() : {};
 
-    const url = isEditing
-        ? `${API_BASE_URL}/tasks/${editingTaskId}`
-        : `${API_BASE_URL}/tasks/`;
-
+    const url = isRecurring
+        ? "/tasks/recurring"
+        : isEditing ? `/tasks/${editingTaskId}` : "/tasks/";
     const method = isEditing ? "PUT" : "POST";
 
-    try {
-        const response = await fetch(url, {
-            method,
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify(taskData)
-        });
+    const send = (path, body, overrideMethod = method) =>
+        api(path, { method: overrideMethod, body });
 
-        const result = await response.json();
+    let result = await send(
+        url,
+        isRecurring
+            ? { ...taskData, ...recurrenceData, skip_conflicts: false }
+            : isEditing ? taskData : { ...taskData, allow_overlap: false }
+    );
 
-        if (!response.ok) {
-            const message = Array.isArray(result.detail)
-                ? result.detail.map(item => item.msg).join(", ")
-                : result.detail || "Could not save task.";
+    // Recurring series with conflicts -> ask what to do, then retry.
+    if (isRecurring && result.status === 409 &&
+        result.data?.detail?.message === "Recurring task has schedule conflicts") {
+        const choice = recurringConflictPrompt(result.data.detail);
 
-            throw new Error(message);
+        if (choice !== "1" && choice !== "2") {
+            formError.textContent = "Cancelled. No tasks were created.";
+            return;
         }
 
-        closeTaskModal();
-        await loadTasks();
+        result = await send(url, {
+            ...taskData,
+            ...recurrenceData,
+            skip_conflicts: choice === "2",
+            allow_overlap: choice === "1"
+        }, "POST");
+    }
 
-        alert(isEditing
-            ? "Task updated successfully!"
-            : "Task created successfully!"
+    // Single task with conflicts -> modal, then retry.
+    if (!isRecurring && result.status === 409 &&
+        result.data?.detail?.message === "Schedule conflict") {
+        const proceed = await showConflictModal(result.data.detail.conflicts || []);
+
+        if (!proceed) {
+            formError.textContent = "Please choose another time to avoid the conflict.";
+            return;
+        }
+
+        result = await send(
+            isEditing ? `/tasks/${editingTaskId}?allow_overlap=true` : "/tasks/",
+            isEditing ? taskData : { ...taskData, allow_overlap: true }
         );
-
-    } catch (error) {
-        formError.textContent =
-            error.message || "Could not connect to the server.";
     }
-});
 
-async function loadTasks() {
-    try {
-        const response = await fetch(`${API_BASE_URL}/tasks/`);
-
-        if (!response.ok) {
-            throw new Error("Could not load tasks.");
-        }
-
-        const data = await response.json();
-
-        tasks = data.map(task => ({
-            id: task.id,
-            name: task.name,
-            start: task.start_time.slice(0, 5),
-            end: task.end_time.slice(0, 5),
-            task_date: task.task_date,
-            category: "Personal",
-            tag: "",
-            status: task.status,
-            priority: task.priority || "medium",
-
-            // Time tracking fields from the backend
-            actual_started_at: task.actual_started_at,
-            actual_finished_at: task.actual_finished_at,
-            actual_duration_minutes: task.actual_duration_minutes,
-            planned_duration_minutes: task.planned_duration_minutes,
-            time_difference_minutes: task.time_difference_minutes
-        }));
-
-        renderTasks();
-    } catch (error) {
-        console.error(error);
-        document.getElementById("task-list").innerHTML = `
-            <p style="padding:20px;color:#c66">
-                Unable to load tasks. Check that the backend is running.
-            </p>
-        `;
-    }
-}
-document.getElementById("task-list").addEventListener("click", async event => {
-    const actionButton = event.target.closest(".task-action-button");
-    if (!actionButton) return;
-
-    const taskId = actionButton.dataset.taskId;
-    const action = actionButton.dataset.action;
-    const task = tasks.find(item => String(item.id) === String(taskId));
-
-    if (action === "edit") {
-    if (!task) return;
-
-    if (task.status === "completed") {
-        alert("Completed tasks cannot be edited.");
+    if (!result.ok) {
+        formError.textContent = errorMessage(result, "Could not save task");
         return;
     }
 
-    openTaskModal(task);
-    return;
+    closeTaskModal();
+    resetRecurrenceSettings();
+    await refresh();
+
+    toast(isRecurring
+        ? `${result.data.length} recurring task(s) created.`
+        : isEditing ? "Task updated." : "Task created.");
+});
+
+
+// ---------------------------------------------------------------------
+// Task row actions: start / finish / edit / delete / details
+// ---------------------------------------------------------------------
+$("task-list").addEventListener("click", async event => {
+    const button = event.target.closest(".task-action-button");
+    if (!button) return;
+
+    const { action, taskId } = button.dataset;
+    const task = state.tasks.find(item => String(item.id) === String(taskId));
+
+    if (action === "edit") {
+        if (task) openTaskModal(task);
+        return;
     }
 
     if (action === "details") {
-        if (task && task.status === "completed") {
-            openDetailsModal(task);
-        }
+        if (task) openDetailsModal(task);
         return;
     }
 
     if (action === "delete") {
         if (!confirm(`Delete "${task?.name || "this task"}"?`)) return;
 
-        actionButton.disabled = true;
+        button.disabled = true;
+        const result = await api(`/tasks/${taskId}`, { method: "DELETE" });
 
-        try {
-            const response = await fetch(`${API_BASE_URL}/tasks/${taskId}`, {
-                method: "DELETE"
-            });
-
-            if (!response.ok) {
-                const result = await response.json();
-                throw new Error(result.detail || "Could not delete task.");
-            }
-
-            await loadTasks();
-        } catch (error) {
-            alert(error.message || "Could not delete task.");
-            actionButton.disabled = false;
+        if (!result.ok) {
+            toast(errorMessage(result, "Could not delete task"));
+            button.disabled = false;
+            return;
         }
 
+        refresh();
         return;
     }
 
     if (action === "start" || action === "finish") {
-        actionButton.disabled = true;
+        button.disabled = true;
+        const result = await api(`/tasks/${taskId}/${action}`, { method: "PATCH" });
 
-        try {
-            const response = await fetch(`${API_BASE_URL}/tasks/${taskId}/${action}`, {
-                method: "PATCH"
-            });
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                const message = Array.isArray(result.detail)
-                    ? result.detail.map(item => item.msg).join(", ")
-                    : result.detail || "Could not update task.";
-
-                throw new Error(message);
-            }
-
-            await loadTasks();
-        } catch (error) {
-            alert(error.message || "Could not update task.");
-            actionButton.disabled = false;
+        if (!result.ok) {
+            toast(errorMessage(result, "Could not update task"));
+            button.disabled = false;
+            return;
         }
+
+        refresh();
     }
 });
 
 function openDetailsModal(task) {
-    document.getElementById("details-title").textContent = task.name;
-    document.getElementById("details-status").textContent =
-        task.status.replace("_", " ");
+    const diff = task.time_difference_minutes;
 
-    const plannedMinutes =
-        task.planned_duration_minutes ??
-        getDurationMinutes(task.start, task.end);
+    $("details-title").textContent = task.name;
+    $("details-status").textContent = task.status.replace("_", " ");
+    $("details-planned").textContent = formatDuration(task.planned_duration_minutes);
+    $("details-actual").textContent =
+        task.actual_duration_minutes != null ? formatDuration(task.actual_duration_minutes) : "Not available";
+    $("details-difference").textContent =
+        diff == null ? "Not available"
+        : diff > 0 ? `${formatDuration(diff)} under planned time`
+        : diff < 0 ? `${formatDuration(Math.abs(diff))} over planned time`
+        : "On time";
+    $("details-notes").textContent = task.notes || "";
+    $("details-notes-row").hidden = !task.notes;
 
-    const actualMinutes = task.actual_duration_minutes;
-    const differenceMinutes = task.time_difference_minutes;
+    openModal($("details-modal"));
+}
 
-    document.getElementById("details-planned").textContent =
-        formatDuration(plannedMinutes);
+const closeDetailsModal = () => closeModal($("details-modal"));
+$("close-details-modal").addEventListener("click", closeDetailsModal);
+$("close-details-button").addEventListener("click", closeDetailsModal);
+$("details-modal").addEventListener("click", event => {
+    if (event.target.id === "details-modal") closeDetailsModal();
+});
 
-    document.getElementById("details-actual").textContent =
-        actualMinutes != null
-            ? formatDuration(actualMinutes)
-            : "Not available";
 
-    let differenceText = "Not available";
+// ---------------------------------------------------------------------
+// Today's plan (daily note, autosaved)
+// ---------------------------------------------------------------------
+const dailyPlanInput = $("daily-plan-content");
+const dailyPlanStatus = $("daily-plan-status");
+let dailyPlanSaveTimer = null;
 
-    if (differenceMinutes != null) {
-        if (differenceMinutes > 0) {
-            differenceText = `${formatDuration(differenceMinutes)} under planned time`;
-        } else if (differenceMinutes < 0) {
-            differenceText = `${formatDuration(Math.abs(differenceMinutes))} over planned time`;
-        } else {
-            differenceText = "On time";
-        }
+const getDailyPlanDate = () => state.selectedDate || localDateString();
+
+async function loadDailyPlan() {
+    dailyPlanStatus.textContent = "Loading plan...";
+    const result = await api(`/daily-plan/${getDailyPlanDate()}`);
+
+    if (!result.ok) {
+        dailyPlanStatus.textContent = "Could not load plan.";
+        return;
     }
 
-    document.getElementById("details-difference").textContent =
-        differenceText;
-
-    const modal = document.getElementById("details-modal");
-    modal.classList.remove("hidden");
-    modal.classList.add("active");
+    dailyPlanInput.value = result.data.content || "";
+    dailyPlanStatus.textContent = "Your plan is saved by date.";
 }
 
-function closeDetailsModal() {
-    const modal = document.getElementById("details-modal");
-    modal.classList.remove("active");
-    modal.classList.add("hidden");
+async function saveDailyPlan() {
+    dailyPlanStatus.textContent = "Saving...";
+    const result = await api("/daily-plan", {
+        method: "PUT",
+        body: { plan_date: getDailyPlanDate(), content: dailyPlanInput.value }
+    });
+
+    dailyPlanStatus.textContent = result.ok ? "Saved" : "Could not save. Check connection.";
 }
 
-function closeTaskModal() {
-    taskModal.classList.remove("active");
-    taskModal.classList.add("hidden");
-    taskForm.reset();
-    formError.textContent = "";
-    editingTaskId = null;
+dailyPlanInput.addEventListener("input", () => {
+    dailyPlanStatus.textContent = "Unsaved changes...";
+    clearTimeout(dailyPlanSaveTimer);
+    dailyPlanSaveTimer = setTimeout(saveDailyPlan, 700);
+});
+
+$("clear-daily-plan").addEventListener("click", () => {
+    dailyPlanInput.value = "";
+    clearTimeout(dailyPlanSaveTimer);
+    saveDailyPlan();
+});
+
+
+// ---------------------------------------------------------------------
+// Personal notes (search is done by the backend)
+// ---------------------------------------------------------------------
+const noteModal = $("personal-note-modal");
+const noteForm = $("personal-note-form");
+let editingNoteId = null;
+
+async function fetchNotes({ q = "", limit = null } = {}) {
+    const result = await api("/personal-notes/search" + query({ q, limit }));
+
+    if (result.ok && Array.isArray(result.data)) {
+        return { notes: result.data, banner: "" };
+    }
+
+    // Fallback so the page still works if search fails.
+    const all = await api("/personal-notes");
+
+    return {
+        notes: all.ok ? all.data : null,
+        banner: errorBanner("GET /personal-notes/search failed", result,
+            "Showing all notes, ignoring your search and limit.")
+    };
 }
 
+async function loadNotes() {
+    const [preview, page] = await Promise.all([
+        fetchNotes({ limit: 3 }),
+        fetchNotes({ q: $("workspace-notes-search").value.trim() })
+    ]);
+
+    renderNotes($("personal-notes-list"), preview, true);
+    renderNotes($("workspace-notes-list"), page, false);
+}
+
+function renderNotes(container, { notes, banner }, isPreview) {
+    container.innerHTML = banner;
+
+    if (!notes) {
+        container.insertAdjacentHTML("beforeend",
+            '<p class="notes-empty-state">Could not load notes. Check the backend connection.</p>');
+        return;
+    }
+
+    if (!notes.length) {
+        container.insertAdjacentHTML("beforeend", `<p class="notes-empty-state">${
+            isPreview ? "Your notes will appear here." : "No notes found. Create a note or try another search."
+        }</p>`);
+        return;
+    }
+
+    notes.forEach(note => {
+        const card = document.createElement("article");
+        card.className = "personal-note-card";
+
+        const title = document.createElement("h3");
+        title.textContent = `${note.is_pinned ? "📌 " : ""}${note.title || "Untitled note"}`;
+
+        const content = document.createElement("p");
+        content.textContent = note.content || "";
+
+        const actions = document.createElement("div");
+        actions.className = "personal-note-actions";
+
+        const makeButton = (label, className, onClick) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = className;
+            button.textContent = label;
+            button.addEventListener("click", onClick);
+            return button;
+        };
+
+        actions.append(
+            makeButton("Edit", "secondary-button", () => openNoteModal(note)),
+            makeButton(note.is_pinned ? "Unpin" : "Pin", "secondary-button", () =>
+                saveNote(note.id, { title: note.title, content: note.content, is_pinned: !note.is_pinned })),
+            makeButton("Delete", "danger-button", () => deleteNote(note.id))
+        );
+
+        card.append(title, content, actions);
+        container.appendChild(card);
+    });
+}
+
+function openNoteModal(note = null) {
+    editingNoteId = note ? note.id : null;
+    $("personal-note-modal-title").textContent = note ? "Edit note" : "New note";
+    $("personal-note-title").value = note?.title || "";
+    $("personal-note-content").value = note?.content || "";
+    $("personal-note-pinned").checked = Boolean(note?.is_pinned);
+    $("personal-note-error").textContent = "";
+    openModal(noteModal);
+    $("personal-note-title").focus();
+}
+
+function closeNoteModal() {
+    closeModal(noteModal);
+    noteForm.reset();
+    editingNoteId = null;
+    $("personal-note-error").textContent = "";
+}
+
+async function saveNote(id, data) {
+    const result = await api(
+        id ? `/personal-notes/${id}` : "/personal-notes",
+        { method: id ? "PUT" : "POST", body: data }
+    );
+
+    if (!result.ok) {
+        $("personal-note-error").textContent = errorMessage(result, "Could not save note");
+        toast(errorMessage(result, "Could not save note"));
+        return false;
+    }
+
+    await loadNotes();
+    return true;
+}
+
+async function deleteNote(id) {
+    if (!confirm("Delete this note? This cannot be undone.")) return;
+
+    const result = await api(`/personal-notes/${id}`, { method: "DELETE" });
+
+    if (!result.ok) {
+        toast(errorMessage(result, "Could not delete note"));
+        return;
+    }
+
+    loadNotes();
+}
+
+noteForm.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const saved = await saveNote(editingNoteId, {
+        title: $("personal-note-title").value.trim(),
+        content: $("personal-note-content").value.trim(),
+        is_pinned: $("personal-note-pinned").checked
+    });
+
+    if (saved) closeNoteModal();
+});
+
+let notesSearchTimer = null;
+$("workspace-notes-search").addEventListener("input", () => {
+    clearTimeout(notesSearchTimer);
+    notesSearchTimer = setTimeout(loadNotes, 250);
+});
+
+$("add-personal-note").addEventListener("click", () => openNoteModal());
+$("workspace-add-note").addEventListener("click", () => openNoteModal());
+$("close-personal-note-modal").addEventListener("click", closeNoteModal);
+$("cancel-personal-note").addEventListener("click", closeNoteModal);
+noteModal.addEventListener("click", event => {
+    if (event.target === noteModal) closeNoteModal();
+});
+
+
+// ---------------------------------------------------------------------
+// Reminders: the BACKEND decides what is due and remembers what it sent.
+// The browser only reports its local clock, then shows what comes back.
+// ---------------------------------------------------------------------
+const REMINDER_POLL_MS = 10000;
+
+async function pollReminders() {
+    const now = localDateTimeString();
+    const result = await api("/reminders/poll" + query({ now }), { method: "POST" });
+
+    if (!result.ok || !Array.isArray(result.data)) return;
+
+    result.data.forEach(reminder => {
+        toast(`⏰ ${reminder.message}`);
+
+        if ("Notification" in window && Notification.permission === "granted") {
+            new Notification("Upcoming task – Daylight", { body: reminder.message });
+        }
+    });
+}
+
+setInterval(pollReminders, REMINDER_POLL_MS);
+pollReminders();
+
+
+// ---------------------------------------------------------------------
+// Start-up
+// ---------------------------------------------------------------------
 setTodayDate();
-loadTasks();
+loadDailyPlan();
+loadNotes();
+setView("today");

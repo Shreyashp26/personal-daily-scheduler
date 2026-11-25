@@ -1,11 +1,21 @@
 from datetime import date, timedelta
 
+from app.services.task_service import get_weekly_summary
 
-def test_weekly_date_range_starts_monday():
-    supplied_date = date(2026, 10, 29)  # Thursday
 
-    start_date = supplied_date - timedelta(days=supplied_date.weekday())
-    end_date = start_date + timedelta(days=6)
+def test_weekly_summary_starts_on_monday(db):
+    summary = get_weekly_summary(db, date(2026, 10, 29))  # a Thursday
 
-    assert start_date == date(2026, 10, 26)
-    assert end_date == date(2026, 11, 1)
+    assert summary.start_date == date(2026, 10, 26)
+    assert summary.end_date == date(2026, 11, 1)
+
+
+def test_weekly_summary_excludes_cancelled_from_planned_minutes(db, make_task):
+    monday = date(2026, 10, 26)
+    make_task("a", monday, "09:00", "10:00")
+    make_task("b", monday + timedelta(days=1), "09:00", "11:00", status="cancelled")
+
+    summary = get_weekly_summary(db, monday)
+
+    assert summary.total_planned_duration_minutes == 60
+    assert summary.cancelled_tasks == 1

@@ -1,23 +1,40 @@
-
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
 from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
 from app.database import get_db
 from app.repositories import task_repository
 from app.schemas.task import (
-    TaskCreate,
-    TaskUpdate,
-    TaskResponse,
     DailySummaryResponse,
-    WeeklySummaryResponse
+    RecurrencePreviewResponse,
+    RecurringTaskCreate,
+    TaskCreate,
+    TaskResponse,
+    TaskStatsResponse,
+    TaskUpdate,
+    WeeklySummaryResponse,
 )
+from app.services import task_service
 from app.services.task_service import (
+    RecurringConflictError,
     build_task_response,
-    find_schedule_conflict,
+    find_schedule_conflicts,
     get_daily_summary,
     get_weekly_summary,
-    validate_task_date
+    to_conflict_info,
+    validate_task_date,
 )
+
+
+def conflict_detail(conflicts) -> dict:
+    """The 409 body for a single-task conflict (JSON-safe, never raw ORM rows)."""
+    return {
+        "message": "Schedule conflict",
+        "conflicts": [
+            to_conflict_info(task).model_dump(mode="json") for task in conflicts
+        ],
+    }
 
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
@@ -35,18 +52,15 @@ def create_task(
         raise HTTPException(status_code=400, detail=str(error))
 
 
-    conflicting_task = find_schedule_conflict(
+    conflicts = find_schedule_conflicts(
         db,
         task_data.task_date,
         task_data.start_time,
-        task_data.end_time
+        task_data.end_time,
     )
 
-    if conflicting_task:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Schedule conflict with '{conflicting_task.name}'"
-        )
+    if conflicts and not task_data.allow_overlap:
+        raise HTTPException(status_code=409, detail=conflict_detail(conflicts))
 
     task = task_repository.create_task(
         db=db,
@@ -54,10 +68,83 @@ def create_task(
         name=task_data.name,
         task_date=task_data.task_date,
         start_time=task_data.start_time,
-        end_time=task_data.end_time
+        end_time=task_data.end_time,
+        notes=task_data.notes,
+        reminder_minutes=task_data.reminder_minutes
     )
 
     return build_task_response(task)
+
+
+# Route order matters: fixed paths ("/search", "/stats") must be declared
+# BEFORE "/{task_id}", or FastAPI would try to read "search" as a task id.
+
+# SEARCH / FILTER TASKS
+@router.get("/search", response_model=list[TaskResponse])
+def search_tasks(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    status: str | None = None,
+    priority: str | None = None,
+    q: str | None = None,
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    try:
+        return task_service.search_tasks(
+            db,
+            date_from=date_from,
+            date_to=date_to,
+            status=status,
+            priority=priority,
+            q=q,
+            limit=limit,
+            offset=offset,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+# SUMMARY NUMBERS FOR ANY DATE RANGE
+@router.get("/stats", response_model=TaskStatsResponse)
+def task_stats(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+):
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(
+            status_code=400,
+            detail="date_from cannot be after date_to"
+        )
+
+    return task_service.get_task_stats(db, date_from, date_to)
+
+
+# PREVIEW A RECURRING SERIES (dry run, nothing is saved)
+@router.post("/recurring/preview", response_model=RecurrencePreviewResponse)
+def preview_recurring_tasks(
+    task_data: RecurringTaskCreate,
+    db: Session = Depends(get_db),
+):
+    try:
+        return task_service.preview_recurring_tasks(db, task_data)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.post("/recurring", response_model=list[TaskResponse])
+def create_recurring_tasks(
+    task_data: RecurringTaskCreate,
+    db: Session = Depends(get_db),
+):
+    try:
+        return task_service.create_recurring_tasks(db, task_data)
+    except RecurringConflictError as error:
+        raise HTTPException(status_code=409, detail=error.detail)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 # CANCEL TASK
@@ -159,6 +246,7 @@ def get_tasks_by_status(
 def update_task(
     task_id: int,
     task_data: TaskUpdate,
+    allow_overlap: bool = False,
     db: Session = Depends(get_db)
 ):
     task = task_repository.get_task_by_id(db, task_id)
@@ -169,30 +257,40 @@ def update_task(
             detail="Task not found"
         )
 
-    try:
-        validate_task_date(task_data.task_date)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-
     if task.status != "pending":
         raise HTTPException(
             status_code=400,
             detail="Only pending tasks can be updated"
         )
 
-    conflicting_task = find_schedule_conflict(
-        db,
-        task_data.task_date,
-        task_data.start_time,
-        task_data.end_time,
-        exclude_task_id=task_id
+    # Only validate the date when it changes, so an overdue task can still
+    # be edited (for example to update its notes).
+    if task_data.task_date != task.task_date:
+        try:
+            validate_task_date(task_data.task_date)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
+
+    # Check whether the actual schedule has changed
+    schedule_changed = (
+        task.task_date != task_data.task_date
+        or task.start_time != task_data.start_time
+        or task.end_time != task_data.end_time
     )
 
-    if conflicting_task:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Schedule conflict with '{conflicting_task.name}'"
+    # Only check for conflicts when the schedule changes
+    if schedule_changed:
+        conflicts = find_schedule_conflicts(
+            db,
+            task_data.task_date,
+            task_data.start_time,
+            task_data.end_time,
+            exclude_task_id=task_id
         )
+
+        if conflicts and not allow_overlap:
+            raise HTTPException(status_code=409, detail=conflict_detail(conflicts))
+
 
     updated_task = task_repository.update_task(
         db=db,
@@ -201,7 +299,9 @@ def update_task(
         name=task_data.name,
         task_date=task_data.task_date,
         start_time=task_data.start_time,
-        end_time=task_data.end_time
+        end_time=task_data.end_time,
+        notes=task_data.notes,
+        reminder_minutes=task_data.reminder_minutes
     )
 
     return build_task_response(updated_task)
