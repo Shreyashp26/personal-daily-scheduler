@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import Boolean, Column, Date, DateTime, Integer, String, Text
+from app import clock
 from app.database import Base
 
 
@@ -8,7 +9,7 @@ class DailyPlan(Base):
     __tablename__ = "daily_plans"
 
     id = Column(Integer, primary_key=True, index=True)
-    plan_date = Column(Date, unique=True, nullable=False, default=date.today)
+    plan_date = Column(Date, unique=True, nullable=False, default=clock.today)
     content = Column(Text, nullable=False, default="")
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

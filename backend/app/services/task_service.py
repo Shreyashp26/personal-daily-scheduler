@@ -1,6 +1,7 @@
 import uuid
 from datetime import date, datetime, time, timedelta
 
+from app import clock
 from app.repositories import task_repository
 from app.schemas.task import (
     ConflictInfo,
@@ -36,7 +37,7 @@ ALLOWED_PRIORITIES = ["high", "medium", "low"]
 
 
 def validate_task_date(task_date: date):
-    if task_date < date.today():
+    if task_date < clock.today():
         raise ValueError("You cannot schedule tasks in the past.")
 
 def calculate_duration(start: datetime, finish: datetime):
@@ -535,7 +536,7 @@ def start_task(db, task_id: int) -> TaskResponse:
     if task.status != "pending":
         raise ValueError("Only pending tasks can be started")
 
-    if task.task_date > date.today():
+    if task.task_date > clock.today():
         raise ValueError("You cannot start a task scheduled for a future date")
 
     return build_task_response(task_repository.start_task(db, task))
@@ -623,7 +624,7 @@ def _upcoming_pending(db, recurrence_id: str, from_date: date | None):
     if not series:
         raise TaskNotFoundError(f"Recurring series {recurrence_id} was not found")
 
-    from_date = from_date or date.today()
+    from_date = from_date or clock.today()
     upcoming = [
         task for task in series
         if task.status == "pending" and task.task_date >= from_date

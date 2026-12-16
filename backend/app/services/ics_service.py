@@ -33,12 +33,19 @@ PRIORITY_TO_ICS = {"high": 1, "medium": 5, "low": 9}
 # Export
 # ---------------------------------------------------------------------------
 
+# Characters a calendar app could read as the end of a line or as noise.
+_LINE_BREAKS = re.compile(r"\r\n|[\r\x0b\x0c\x85\u2028\u2029]")
+_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+
+
 def _escape(text: str) -> str:
+    # A name with a stray carriage return must not be able to start a new
+    # line in the file (that could inject extra properties or events).
+    text = _CONTROL.sub("", _LINE_BREAKS.sub("\n", text))
     return (
         text.replace("\\", "\\\\")
         .replace(";", "\\;")
         .replace(",", "\\,")
-        .replace("\r\n", "\n")
         .replace("\n", "\\n")
     )
 

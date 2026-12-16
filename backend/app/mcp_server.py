@@ -27,6 +27,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 
+from app import clock
 from app.database import SessionLocal, use_database
 from app.repositories import task_repository
 from app.schemas.note import PersonalNoteResponse
@@ -50,8 +51,9 @@ DEFAULT_DB = Path.home() / ".daylight" / "scheduler.db"
 INSTRUCTIONS = """\
 Daylight is the user's personal daily planner.
 
-- Dates are ISO (2026-12-24), times are 24-hour (09:30). Ask the user for a
-  date or time instead of guessing. "Today" is only known to the user.
+- Dates are ISO (2026-12-24), times are 24-hour (09:30). Call
+  get_current_time to resolve "today" or "tomorrow"; ask the user for a date
+  or time instead of guessing.
 - Before scheduling, call find_free_slots or get_week. add_task never
   double-books: on a clash it returns created=false and the clashing tasks,
   so you can offer another time. Only pass allow_overlap=true if the user
@@ -147,6 +149,22 @@ def _not_found(task_id: int) -> ValueError:
 # ---------------------------------------------------------------------------
 # Reading
 # ---------------------------------------------------------------------------
+
+@tool(READ_ONLY)
+def get_current_time() -> dict[str, Any]:
+    """The user's current date, weekday and time, and the time zone used.
+
+    Call this before resolving "today", "tomorrow" or "this evening".
+    """
+    now = clock.now()
+    zone = clock.current_zone()
+    return {
+        "date": now.date().isoformat(),
+        "weekday": f"{now:%A}",
+        "time": f"{now:%H:%M}",
+        "timezone": getattr(zone, "key", None) or "this computer's time zone",
+    }
+
 
 @tool(READ_ONLY)
 def list_tasks(
@@ -530,7 +548,7 @@ def get_due_reminders(now: datetime | None = None) -> list[dict[str, Any]]:
     `now` is the user's local time (default: this computer's clock).
     """
     with _session() as db:
-        reminders = reminder_service.get_due_reminders(db, now or datetime.now())
+        reminders = reminder_service.get_due_reminders(db, now or clock.now())
         return [_dump(reminder) for reminder in reminders]
 
 
@@ -636,10 +654,20 @@ def main(argv: list[str] | None = None) -> None:
         choices=["stdio", "streamable-http"],
         default="stdio",
     )
+    parser.add_argument(
+        "--tz",
+        default=os.environ.get("SCHEDULER_TZ"),
+        help="Time zone for 'today' and 'now', e.g. Europe/Berlin "
+        "(default: this computer's)",
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args(argv)
 
+    try:
+        clock.configure(args.tz)
+    except ValueError as error:
+        parser.error(str(error))
     use_database(args.db)
 
     if args.transport == "stdio":

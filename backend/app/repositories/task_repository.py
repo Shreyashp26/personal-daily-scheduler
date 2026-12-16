@@ -3,6 +3,7 @@ from datetime import date, datetime, time
 
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.models.task import Task
 
 ACTIVE_STATUSES = ["pending", "in_progress"]
@@ -51,7 +52,7 @@ def delete_task(db: Session, task: Task) -> None:
 
 def start_task(db: Session, task: Task) -> Task:
     task.status = "in_progress"
-    task.actual_started_at = datetime.now()
+    task.actual_started_at = clock.now()
 
     db.commit()
     db.refresh(task)
@@ -61,7 +62,7 @@ def start_task(db: Session, task: Task) -> Task:
 
 def finish_task(db: Session, task: Task) -> Task:
     task.status = "completed"
-    task.actual_finished_at = datetime.now()
+    task.actual_finished_at = clock.now()
 
     db.commit()
     db.refresh(task)
