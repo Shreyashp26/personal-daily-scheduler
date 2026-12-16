@@ -1,10 +1,11 @@
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app import clock
 from app.database import init_db
 from app.routers.task_router import router as task_router
 from app.routers.note_router import router as note_router
@@ -25,6 +26,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def use_callers_timezone(request: Request, call_next):
+    """"Today" means the caller's today: the web app sends its zone in X-Timezone."""
+    token = clock.set_request_zone(request.headers.get("x-timezone"))
+    try:
+        return await call_next(request)
+    finally:
+        clock.reset_request_zone(token)
 
 
 app.include_router(task_router)

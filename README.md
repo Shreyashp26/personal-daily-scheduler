@@ -112,6 +112,7 @@ Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/t
 | Tool | What it does | Changes data |
 |---|---|---|
 | `list_tasks` | Search by date range, status, priority, text | no |
+| `get_current_time` | The user's date, weekday, time and time zone (use before "today" / "tomorrow") | no |
 | `get_task` | One task with planned vs actual time | no |
 | `get_stats` | Counts, planned/actual minutes, completion % | no |
 | `get_week` · `get_month` | Calendar with per-day counts | no |
@@ -129,6 +130,8 @@ Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/t
 | `add_note` | Save a note | yes |
 | `get_due_reminders` | Due reminders (each is returned once, then marked sent) | yes |
 
+**Time zones:** "today" and "now" follow *your* zone, not the server's. The web app sends its browser zone with every request (`X-Timezone` header). For the MCP server (and as a fallback for the API) set `SCHEDULER_TZ=Europe/Berlin` or `daylight-mcp --tz Europe/Berlin`; without it the computer's own zone is used. Matters most in Docker or on a server, which usually run in UTC.
+
 **Prompt:** `plan_my_day` (day + a free-text to-do list) loads that day's bookings and tells the assistant to propose a schedule and ask you before booking anything.
 
 **Calendar import/export (.ics):** `GET /calendar/export.ics` downloads your tasks; `POST /calendar/import` (`{"ics": "...", "timezone": "Europe/Berlin", "dry_run": true}`) reads a file. Exported times are "floating" local times. On import, repeating events, all-day events, events that cross midnight, cancelled events, duplicates and past events are skipped and reported with the reason. Events in UTC need a `timezone`.
@@ -141,7 +144,7 @@ Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/t
 make test
 ```
 
-The suite has **186 tests**. Each test gets a fresh in-memory database. They cover:
+The suite has **194 tests**. Each test gets a fresh in-memory database. They cover:
 
 | Area | File |
 |---|---|
@@ -157,6 +160,7 @@ The suite has **186 tests**. Each test gets a fresh in-memory database. They cov
 | Free-slot finder | `test_free_slots.py` |
 | Weekly review (completion of due tasks only, slipped tasks, overruns, habits, trend, insight wording) | `test_weekly_review.py` |
 | MCP tools, through a real in-memory MCP client (clashes, errors the model can read, no delete tools) | `test_mcp_server.py` |
+| Time zones (`X-Timezone`, `SCHEDULER_TZ`, `--tz`, `get_current_time`) | `test_timezone.py` |
 | Calendar import/export (.ics) and the `plan_my_day` prompt | `test_ics.py` |
 
 ## Architecture
