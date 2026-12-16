@@ -28,10 +28,12 @@ from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 
 from app.database import SessionLocal, use_database
+from app.repositories import task_repository
 from app.schemas.note import PersonalNoteResponse
 from app.schemas.task import RecurringTaskCreate, TaskCreate, TaskUpdate
 from app.services import (
     calendar_service,
+    ics_service,
     note_service,
     reminder_service,
     review_service,
@@ -483,6 +485,89 @@ def get_due_reminders(now: datetime | None = None) -> list[dict[str, Any]]:
     with _session() as db:
         reminders = reminder_service.get_due_reminders(db, now or datetime.now())
         return [_dump(reminder) for reminder in reminders]
+
+
+@tool(READ_ONLY)
+def export_ics(date_from: date | None = None, date_to: date | None = None) -> str:
+    """Tasks as iCalendar (.ics) text that Google/Apple/Outlook can import.
+
+    Optionally limited to a date range. Save the returned text as a .ics file.
+    """
+    with _session() as db:
+        tasks = task_repository.get_tasks_in_range(db, date_from, date_to)
+        return ics_service.export_ics(tasks)
+
+
+@tool(READ_ONLY)
+def preview_ics_import(ics: str, timezone: str | None = None) -> dict[str, Any]:
+    """Show what importing an .ics file would do, saving nothing.
+
+    Lists the tasks that would be created and the events that would be skipped
+    (all-day, repeating, past, duplicates, clashes) with the reason. UTC events
+    need `timezone`, e.g. "Europe/Berlin". Ask the user for it.
+    """
+    with _session() as db:
+        return ics_service.import_ics(db, ics, timezone=timezone, dry_run=True)
+
+
+@tool(WRITES)
+def import_ics(
+    ics: str, timezone: str | None = None, allow_overlap: bool = False
+) -> dict[str, Any]:
+    """Create tasks from the events of an .ics file.
+
+    Call preview_ics_import first and let the user confirm. Duplicates, past
+    events and clashes are skipped (clashes only with allow_overlap=false).
+    """
+    with _session() as db:
+        return ics_service.import_ics(
+            db, ics, timezone=timezone, allow_overlap=allow_overlap
+        )
+
+
+@mcp.prompt(
+    name="plan_my_day",
+    title="Plan my day",
+    description="Turn a to-do list into a schedule around what is already booked.",
+)
+def plan_my_day(
+    day: str,
+    todo: str,
+    day_start: str = "09:00",
+    day_end: str = "18:00",
+) -> str:
+    """`day` is ISO (2026-12-24); `todo` is free text, one item per line."""
+    try:
+        the_day = date.fromisoformat(day.strip())
+        start = time.fromisoformat(day_start.strip())
+        end = time.fromisoformat(day_end.strip())
+    except ValueError:
+        raise ValueError("day must look like 2026-12-24 and times like 09:00")
+    if end <= start:
+        raise ValueError("day_end must be after day_start")
+
+    with _session() as db:
+        booked = task_repository.get_active_tasks_on_date(db, the_day)
+        lines = [
+            f"- {t.start_time:%H:%M}-{t.end_time:%H:%M} {t.name} ({t.priority})"
+            for t in booked
+        ]
+    booked_text = "\n".join(lines) or "- nothing booked"
+
+    return f"""Plan my day on {the_day.isoformat()} ({the_day:%A}), between {start:%H:%M} and {end:%H:%M}.
+
+Already booked:
+{booked_text}
+
+What I want to do:
+{todo.strip()}
+
+How to help:
+1. Guess a duration for each item and say your guesses. Ask me about anything unclear instead of assuming.
+2. Use find_free_slots for the gaps. Do not move or overlap booked tasks.
+3. Put important and demanding work earlier, keep short breaks, and say which items do not fit.
+4. Show the proposed schedule as a table and WAIT for my OK.
+5. Only after I confirm, create each task with add_task."""
 
 
 # ---------------------------------------------------------------------------
