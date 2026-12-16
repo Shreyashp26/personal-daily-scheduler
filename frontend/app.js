@@ -544,15 +544,15 @@ function renderTaskRow(task) {
 
     const mainButton =
         task.status === "pending"
-            ? `<button class="task-action-button" data-action="start" data-task-id="${task.id}">Start</button>`
+            ? `<button class="task-action-button" data-action="start" data-task-id="${Number(task.id)}">Start</button>`
             : task.status === "in_progress"
-                ? `<button class="task-action-button" data-action="finish" data-task-id="${task.id}">Finish</button>`
+                ? `<button class="task-action-button" data-action="finish" data-task-id="${Number(task.id)}">Finish</button>`
                 : "";
 
     const secondButton =
         task.status === "completed"
-            ? `<button class="task-action-button" data-action="details" data-task-id="${task.id}">Details</button>`
-            : `<button class="task-action-button" data-action="edit" data-task-id="${task.id}">Edit</button>`;
+            ? `<button class="task-action-button" data-action="details" data-task-id="${Number(task.id)}">Details</button>`
+            : `<button class="task-action-button" data-action="edit" data-task-id="${Number(task.id)}">Edit</button>`;
 
     return `
         <div class="task-row ${task.status === "completed" ? "completed" : ""}">
@@ -561,7 +561,7 @@ function renderTaskRow(task) {
                 <span style="color:#c0c3bb">${formatTime(task.end_time)}</span>
             </div>
 
-            <button class="task-check" data-task-id="${task.id}" aria-label="Task"></button>
+            <button class="task-check" data-task-id="${Number(task.id)}" aria-label="Task"></button>
 
             <div>
                 <p class="task-name">${escapeHtml(task.name)}</p>
@@ -582,7 +582,7 @@ function renderTaskRow(task) {
                 </span>
                 ${mainButton}
                 ${secondButton}
-                <button class="task-action-button delete-button" data-action="delete" data-task-id="${task.id}">Delete</button>
+                <button class="task-action-button delete-button" data-action="delete" data-task-id="${Number(task.id)}">Delete</button>
             </div>
         </div>
     `;

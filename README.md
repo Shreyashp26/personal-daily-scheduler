@@ -136,6 +136,8 @@ Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/t
 
 **Calendar import/export (.ics):** `GET /calendar/export.ics` downloads your tasks; `POST /calendar/import` (`{"ics": "...", "timezone": "Europe/Berlin", "dry_run": true}`) reads a file. Exported times are "floating" local times. On import, repeating events, all-day events, events that cross midnight, cancelled events, duplicates and past events are skipped and reported with the reason. Events in UTC need a `timezone`.
 
+**Web security:** every piece of user text is escaped before it goes into the page (checked with hostile names and notes in every view). When the API serves the frontend (Docker), responses also carry a Content-Security-Policy that only allows scripts from the same server, plus `nosniff` and no-framing headers. Exported `.ics` files strip stray line breaks and control characters, so a task name cannot add lines to the file.
+
 **Safety:** there is no delete tool and no login. It is meant to run on your own machine, for you. Do not expose the HTTP transport to a network.
 
 ## Tests
@@ -157,6 +159,8 @@ The suite has **194 tests**. Each test gets a fresh in-memory database. They cov
 | Recurring creation and input validation | `test_recurring_create_and_validation.py` |
 | Reminders (window, once-only, across midnight, re-arm on edit) | `test_reminders.py` |
 | Notes search, weekly summary | `test_notes_search.py`, `test_weekly_summary.py` |
+| Security: `.ics` line injection, response headers | `test_security.py` |
+| Hostile text in every view (real browser; skipped unless Playwright + Chromium are installed, `CHROMIUM_PATH` picks the browser) | `test_frontend_xss.py` |
 | Free-slot finder | `test_free_slots.py` |
 | Weekly review (completion of due tasks only, slipped tasks, overruns, habits, trend, insight wording) | `test_weekly_review.py` |
 | MCP tools, through a real in-memory MCP client (clashes, errors the model can read, no delete tools) | `test_mcp_server.py` |
