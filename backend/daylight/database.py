@@ -64,7 +64,7 @@ def ensure_columns(bind, table_name: str, columns: dict[str, str]):
 
 def init_db(bind=None):
     """Create missing tables and columns. Safe to call on every start."""
-    from app.models import note, task  # noqa: F401  (registers the tables)
+    from daylight.models import note, task  # noqa: F401  (registers the tables)
 
     bind = bind or engine
     Base.metadata.create_all(bind=bind)

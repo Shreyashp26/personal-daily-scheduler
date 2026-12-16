@@ -3,9 +3,9 @@ from datetime import datetime
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.database import get_db
-from app.schemas.reminder import DueReminder
-from app.services import reminder_service
+from daylight.database import get_db
+from daylight.schemas.reminder import DueReminder
+from daylight.services import reminder_service
 
 router = APIRouter(prefix="/reminders", tags=["Reminders"])
 

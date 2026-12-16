@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from app.repositories import task_repository
+from daylight.repositories import task_repository
 
 TODAY = date.today()
 TOMORROW = TODAY + timedelta(days=1)

@@ -1,7 +1,7 @@
 from datetime import date, time
 
-from app.models.task import Task
-from app.services import calendar_service as cs
+from daylight.models.task import Task
+from daylight.services import calendar_service as cs
 
 
 def fake_task(day, start="09:00", end="10:00", status="pending", name="t"):

@@ -18,10 +18,10 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.database import Base, get_db
-from app.main import app
-from app.models.note import PersonalNote
-from app.models.task import Task
+from daylight.database import Base, get_db
+from daylight.main import app
+from daylight.models.note import PersonalNote
+from daylight.models.task import Task
 
 
 @pytest.fixture

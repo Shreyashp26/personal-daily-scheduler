@@ -3,8 +3,8 @@ from datetime import date, time
 
 import pytest
 
-from app.models.task import Task
-from app.services import ics_service
+from daylight.models.task import Task
+from daylight.services import ics_service
 
 
 def lines_of(text: str) -> list[str]:

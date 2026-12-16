@@ -26,4 +26,4 @@ HEALTHCHECK --interval=30s --timeout=3s \
 
 # Web app + API on :8000. For the MCP server use the same image:
 #   docker run -i --rm -v daylight-data:/data IMAGE daylight-mcp
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "daylight.main:app", "--host", "0.0.0.0", "--port", "8000"]

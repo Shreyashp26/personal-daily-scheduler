@@ -60,7 +60,7 @@ docker run -i --rm -v daylight-data:/data daylight daylight-mcp
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python backend/seed.py
-uvicorn app.main:app --reload --app-dir backend --port 8000
+uvicorn daylight.main:app --reload --app-dir backend --port 8000
 python3 -m http.server 5500 --directory frontend   # second terminal
 ```
 </details>
@@ -74,6 +74,8 @@ The MCP server lets an assistant look at your calendar, find free time, create t
 ```bash
 uvx --from git+https://github.com/Shreyashp26/personal-daily-scheduler daylight-mcp
 ```
+
+Once it is on PyPI this becomes simply `uvx daylight-mcp`.
 
 **Claude Desktop** (`claude_desktop_config.json`):
 
@@ -218,7 +220,10 @@ SQLite (scheduler.db)
 ## Possible next steps
 
 - Alembic migrations instead of the small `ensure_columns` helper
-- Rename the `app` Python package to something unique before publishing to PyPI
+- Publish to PyPI (the package is now `daylight`, the distribution `daylight-mcp`)
 - User accounts (JWT) and per-user data
 - Email or push reminders from a background worker
-- Docker image and CI with GitHub Actions
+
+## License
+
+MIT, see [LICENSE](LICENSE).

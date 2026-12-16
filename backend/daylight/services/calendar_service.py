@@ -4,15 +4,15 @@ from calendar import monthrange
 
 from sqlalchemy.orm import Session
 
-from app.models.task import Task
-from app.repositories import task_repository
-from app.schemas.calendar import (
+from daylight.models.task import Task
+from daylight.repositories import task_repository
+from daylight.schemas.calendar import (
     DayBucket,
     MonthCalendarResponse,
     TaskBrief,
     WeekCalendarResponse,
 )
-from app.services.task_service import get_planned_duration
+from daylight.services.task_service import get_planned_duration
 
 GRID_DAYS = 42  # 6 rows x 7 columns
 

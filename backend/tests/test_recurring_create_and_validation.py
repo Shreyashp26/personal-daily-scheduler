@@ -1,8 +1,8 @@
 """Creating recurring series, plus request validation for task names."""
 from datetime import date, timedelta
 
-from app.models.note import DailyPlan
-from app.models.task import Task
+from daylight.models.note import DailyPlan
+from daylight.models.task import Task
 
 TODAY = date.today()
 TOMORROW = TODAY + timedelta(days=1)

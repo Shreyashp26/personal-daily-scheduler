@@ -3,10 +3,21 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "daylight-scheduler"
-version = "0.1.0"
+name = "daylight-mcp"
+version = "0.2.0"
 description = "Daily planner with conflict detection, recurring tasks and reminders, as a REST API and an MCP server."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Shreyash Patil" }]
+keywords = ["mcp", "model-context-protocol", "planner", "scheduler", "claude", "calendar", "ics"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Topic :: Office/Business :: Scheduling",
+]
 requires-python = ">=3.12"
 dependencies = [
     "SQLAlchemy>=2.0",
@@ -22,9 +33,13 @@ api = [
     "uvicorn>=0.30",
 ]
 
+[project.urls]
+Homepage = "https://github.com/Shreyashp26/personal-daily-scheduler"
+Issues = "https://github.com/Shreyashp26/personal-daily-scheduler/issues"
+
 [project.scripts]
-daylight-mcp = "app.mcp_server:main"
+daylight-mcp = "daylight.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["backend"]
-include = ["app*"]
+include = ["daylight*"]

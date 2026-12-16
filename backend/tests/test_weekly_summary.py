@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from app.services.task_service import get_weekly_summary
+from daylight.services.task_service import get_weekly_summary
 
 
 def test_weekly_summary_starts_on_monday(db):

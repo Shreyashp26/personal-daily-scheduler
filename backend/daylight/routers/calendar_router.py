@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.database import get_db
-from app.schemas.calendar import MonthCalendarResponse, WeekCalendarResponse
-from app.repositories import task_repository
-from app.services import calendar_service, ics_service
+from daylight.database import get_db
+from daylight.schemas.calendar import MonthCalendarResponse, WeekCalendarResponse
+from daylight.repositories import task_repository
+from daylight.services import calendar_service, ics_service
 
 router = APIRouter(prefix="/calendar", tags=["Calendar"])
 

@@ -3,7 +3,7 @@
 It exposes the scheduler's service layer as MCP tools, so an assistant can
 look at your calendar, find free time, create tasks (with conflict checks),
 set up recurring series and search your notes. The REST API and this server
-share the same rules, because both call `app.services`.
+share the same rules, because both call `daylight.services`.
 
 Run it (stdio, for Claude Desktop / Claude Code / any MCP client):
 
@@ -27,12 +27,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 
-from app import clock
-from app.database import SessionLocal, use_database
-from app.repositories import task_repository
-from app.schemas.note import PersonalNoteResponse
-from app.schemas.task import RecurringTaskCreate, SeriesUpdate, TaskCreate, TaskUpdate
-from app.services import (
+from daylight import clock
+from daylight.database import SessionLocal, use_database
+from daylight.repositories import task_repository
+from daylight.schemas.note import PersonalNoteResponse
+from daylight.schemas.task import RecurringTaskCreate, SeriesUpdate, TaskCreate, TaskUpdate
+from daylight.services import (
     calendar_service,
     ics_service,
     note_service,
@@ -40,7 +40,7 @@ from app.services import (
     review_service,
     task_service,
 )
-from app.services.task_service import (
+from daylight.services.task_service import (
     RecurringConflictError,
     ScheduleConflictError,
     TaskNotFoundError,

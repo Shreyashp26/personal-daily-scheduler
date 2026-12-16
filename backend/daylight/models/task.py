@@ -9,8 +9,8 @@ from sqlalchemy import (
     Time,
     Text,
 )
-from app import clock
-from app.database import Base
+from daylight import clock
+from daylight.database import Base
 
 
 class Task(Base):

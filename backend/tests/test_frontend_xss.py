@@ -40,7 +40,7 @@ def server(tmp_path_factory):
         "PYTHONPATH": str(BACKEND),
     }
     process = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
+        [sys.executable, "-m", "uvicorn", "daylight.main:app", "--port", str(port)],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     base = f"http://127.0.0.1:{port}"
