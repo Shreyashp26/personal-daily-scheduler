@@ -57,6 +57,46 @@ class TaskUpdate(TaskFields):
     pass
 
 
+class SeriesUpdate(BaseModel):
+    """Changes for the upcoming tasks of a recurring series.
+
+    Only the fields you send are changed ("notes": null clears the notes).
+    Dates are not changed here: a series keeps its dates.
+    """
+
+    name: TaskName | None = None
+    start_time: time | None = None
+    end_time: time | None = None
+    priority: Priority | None = None
+    notes: str | None = None
+    reminder_minutes: int | None = None
+    allow_overlap: bool = False
+
+    @field_validator("reminder_minutes")
+    @classmethod
+    def check_reminder_minutes(cls, value):
+        if value not in ALLOWED_REMINDER_MINUTES:
+            raise ValueError("Reminder must be 5, 10, 15, 30 minutes, or None.")
+        return value
+
+    @model_validator(mode="after")
+    def check_something_changes(self):
+        changes = self.model_fields_set - {"allow_overlap"}
+        if not changes:
+            raise ValueError("Send at least one field to change.")
+        for field in ("name", "start_time", "end_time", "priority"):
+            if field in changes and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be empty.")
+        return self
+
+
+class SeriesCancelResult(BaseModel):
+    recurrence_id: str
+    cancelled_count: int
+    kept_count: int  # earlier, completed or running tasks that stay as history
+    from_date: date
+
+
 class RecurringTaskCreate(TaskFields):
     recurrence_frequency: Frequency
     recurrence_interval: int = Field(1, ge=1)

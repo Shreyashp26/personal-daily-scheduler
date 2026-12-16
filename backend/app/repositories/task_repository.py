@@ -252,6 +252,15 @@ def mark_reminders_sent(db: Session, tasks: list[Task], sent_at: datetime) -> No
     db.commit()
 
 
+def get_series_tasks(db: Session, recurrence_id: str) -> list[Task]:
+    return (
+        db.query(Task)
+        .filter(Task.recurrence_id == recurrence_id)
+        .order_by(Task.task_date.asc(), Task.start_time.asc())
+        .all()
+    )
+
+
 def create_recurring_series(
     db: Session,
     data,

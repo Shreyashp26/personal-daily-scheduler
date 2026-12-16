@@ -34,6 +34,7 @@ const state = {
 };
 
 let editingTaskId = null;
+let editingTask = null;
 let refreshToken = 0;
 
 
@@ -573,6 +574,9 @@ function renderTaskRow(task) {
                 </span>
                 ${mainButton}
                 ${secondButton}
+                ${task.recurrence_id && task.status === "pending"
+                    ? `<button class="task-action-button delete-button" data-action="cancel-series" data-task-id="${task.id}">Cancel series</button>`
+                    : ""}
                 <button class="task-action-button delete-button" data-action="delete" data-task-id="${task.id}">Delete</button>
             </div>
         </div>
@@ -760,7 +764,12 @@ function closeModal(modal) {
 
 function openTaskModal(task = null) {
     editingTaskId = task ? task.id : null;
+    editingTask = task;
     resetRecurrenceSettings();
+
+    $("series-apply").checked = false;
+    $("series-apply-group").hidden =
+        !(task && task.recurrence_id && task.status === "pending");
 
     $("recurrence-section").hidden = Boolean(task);
     $("modal-title").textContent = task ? "Edit Task" : "Add a New Task";
@@ -798,6 +807,7 @@ function closeTaskModal() {
     taskForm.reset();
     formError.textContent = "";
     editingTaskId = null;
+    editingTask = null;
 }
 
 $("add-task-button").addEventListener("click", () => openTaskModal());
@@ -1013,6 +1023,42 @@ taskForm.addEventListener("submit", async event => {
     const taskData = buildTaskData();
     const recurrenceData = isRecurring ? buildRecurrenceData() : {};
 
+    // Edit "this and the following" tasks of a repeating series.
+    if (isEditing && !isRecurring && $("series-apply").checked && editingTask?.recurrence_id) {
+        const { name, start_time, end_time, priority, notes, reminder_minutes } = taskData;
+        const path = `/tasks/series/${encodeURIComponent(editingTask.recurrence_id)}` +
+            query({ from_date: editingTask.task_date });
+        const changes = { name, start_time, end_time, priority, notes, reminder_minutes };
+
+        let outcome = await api(path, { method: "PATCH", body: changes });
+
+        if (outcome.status === 409 &&
+            outcome.data?.detail?.message === "Series update has schedule conflicts") {
+            const dates = (outcome.data.detail.conflict_dates || [])
+                .map(item => formatTaskDateHeading(item.task_date)).join("\n");
+
+            if (!confirm(`These dates clash with other tasks:\n\n${dates}\n\nChange the series anyway?`)) {
+                formError.textContent = "Cancelled. Nothing was changed.";
+                return;
+            }
+
+            outcome = await api(path, {
+                method: "PATCH",
+                body: { ...changes, allow_overlap: true }
+            });
+        }
+
+        if (!outcome.ok) {
+            formError.textContent = errorMessage(outcome, "Could not update the series");
+            return;
+        }
+
+        closeTaskModal();
+        await refresh();
+        toast(`${outcome.data.length} task(s) in the series updated.`);
+        return;
+    }
+
     const url = isRecurring
         ? "/tasks/recurring"
         : isEditing ? `/tasks/${editingTaskId}` : "/tasks/";
@@ -1094,6 +1140,31 @@ $("task-list").addEventListener("click", async event => {
 
     if (action === "details") {
         if (task) openDetailsModal(task);
+        return;
+    }
+
+    if (action === "cancel-series") {
+        if (!task?.recurrence_id) return;
+        if (!confirm(
+            `Cancel "${task.name}" on ${task.task_date} and every pending repeat after it?\n\n` +
+            `Earlier and completed tasks are kept.`
+        )) return;
+
+        button.disabled = true;
+        const result = await api(
+            `/tasks/series/${encodeURIComponent(task.recurrence_id)}/cancel` +
+                query({ from_date: task.task_date }),
+            { method: "POST" }
+        );
+
+        if (!result.ok) {
+            toast(errorMessage(result, "Could not cancel the series"));
+            button.disabled = false;
+            return;
+        }
+
+        await refresh();
+        toast(`${result.data.cancelled_count} task(s) cancelled.`);
         return;
     }
 
