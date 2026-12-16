@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from app.repositories import task_repository
 from app.schemas.task import (
@@ -8,11 +8,25 @@ from app.schemas.task import (
     OccurrencePreview,
     RecurrencePreviewResponse,
     RecurringTaskCreate,
+    TaskCreate,
     TaskResponse,
     TaskStatsResponse,
+    TaskUpdate,
     WeeklySummaryResponse,
 )
 from app.services.recurrence_service import generate_occurrence_dates
+
+
+class TaskNotFoundError(LookupError):
+    """No task with that id (the router answers 404)."""
+
+
+class ScheduleConflictError(Exception):
+    """The time slot overlaps existing tasks (the router answers 409)."""
+
+    def __init__(self, conflicts):
+        super().__init__("Schedule conflict")
+        self.conflicts = conflicts
 
 
 ALLOWED_STATUSES = ["pending", "in_progress", "completed", "cancelled"]
@@ -419,3 +433,178 @@ def create_recurring_tasks(db, data: RecurringTaskCreate) -> list[TaskResponse]:
     )
 
     return [build_task_response(task) for task in tasks]
+
+
+# ---------------------------------------------------------------------------
+# Task lifecycle. These rules used to live in the router; they are here so the
+# REST API and the MCP server enforce exactly the same behaviour.
+# ---------------------------------------------------------------------------
+
+def _get_task_or_raise(db, task_id: int):
+    task = task_repository.get_task_by_id(db, task_id)
+
+    if task is None:
+        raise TaskNotFoundError("Task not found")
+
+    return task
+
+
+def get_task(db, task_id: int) -> TaskResponse:
+    return build_task_response(_get_task_or_raise(db, task_id))
+
+
+def create_task(db, data: TaskCreate) -> TaskResponse:
+    """Create one task. Overlaps raise ScheduleConflictError unless allowed."""
+    validate_task_date(data.task_date)
+
+    conflicts = find_schedule_conflicts(
+        db, data.task_date, data.start_time, data.end_time
+    )
+
+    if conflicts and not data.allow_overlap:
+        raise ScheduleConflictError(conflicts)
+
+    task = task_repository.create_task(
+        db=db,
+        name=data.name,
+        task_date=data.task_date,
+        start_time=data.start_time,
+        end_time=data.end_time,
+        priority=data.priority,
+        notes=data.notes,
+        reminder_minutes=data.reminder_minutes,
+    )
+
+    return build_task_response(task)
+
+
+def update_task(
+    db,
+    task_id: int,
+    data: TaskUpdate,
+    allow_overlap: bool = False,
+) -> TaskResponse:
+    task = _get_task_or_raise(db, task_id)
+
+    if task.status != "pending":
+        raise ValueError("Only pending tasks can be updated")
+
+    # Only validate the date when it changes, so an overdue task can still
+    # be edited (for example to update its notes).
+    if data.task_date != task.task_date:
+        validate_task_date(data.task_date)
+
+    schedule_changed = (
+        task.task_date != data.task_date
+        or task.start_time != data.start_time
+        or task.end_time != data.end_time
+    )
+
+    if schedule_changed:
+        conflicts = find_schedule_conflicts(
+            db,
+            data.task_date,
+            data.start_time,
+            data.end_time,
+            exclude_task_id=task_id,
+        )
+
+        if conflicts and not allow_overlap:
+            raise ScheduleConflictError(conflicts)
+
+    updated = task_repository.update_task(
+        db=db,
+        task=task,
+        name=data.name,
+        task_date=data.task_date,
+        start_time=data.start_time,
+        end_time=data.end_time,
+        priority=data.priority,
+        notes=data.notes,
+        reminder_minutes=data.reminder_minutes,
+    )
+
+    return build_task_response(updated)
+
+
+def start_task(db, task_id: int) -> TaskResponse:
+    task = _get_task_or_raise(db, task_id)
+
+    if task.status != "pending":
+        raise ValueError("Only pending tasks can be started")
+
+    if task.task_date > date.today():
+        raise ValueError("You cannot start a task scheduled for a future date")
+
+    return build_task_response(task_repository.start_task(db, task))
+
+
+def finish_task(db, task_id: int) -> TaskResponse:
+    task = _get_task_or_raise(db, task_id)
+
+    if task.status != "in_progress":
+        raise ValueError("Only in-progress tasks can be finished")
+
+    return build_task_response(task_repository.finish_task(db, task))
+
+
+def cancel_task(db, task_id: int) -> TaskResponse:
+    task = _get_task_or_raise(db, task_id)
+
+    if task.status not in ("pending", "in_progress"):
+        raise ValueError("Only pending or in-progress tasks can be cancelled")
+
+    return build_task_response(task_repository.cancel_task(db, task))
+
+
+# ---------------------------------------------------------------------------
+# Free time
+# ---------------------------------------------------------------------------
+
+def find_free_slots(
+    db,
+    task_date: date,
+    duration_minutes: int,
+    day_start: time = time(8, 0),
+    day_end: time = time(20, 0),
+) -> list[dict]:
+    """Gaps on `task_date` that are at least `duration_minutes` long.
+
+    Only pending / in-progress tasks block time (cancelled and completed
+    ones do not, the same rule as the conflict check).
+    """
+    if duration_minutes < 1:
+        raise ValueError("duration_minutes must be at least 1")
+
+    if day_end <= day_start:
+        raise ValueError("day_end must be later than day_start")
+
+    def minutes(value: time) -> int:
+        return value.hour * 60 + value.minute
+
+    busy = sorted(
+        (minutes(task.start_time), minutes(task.end_time))
+        for task in task_repository.get_active_tasks_on_date(db, task_date)
+    )
+
+    slots = []
+    cursor = minutes(day_start)
+    limit = minutes(day_end)
+
+    for busy_start, busy_end in busy:
+        gap_end = min(busy_start, limit)
+        if gap_end - cursor >= duration_minutes:
+            slots.append((cursor, gap_end))
+        cursor = max(cursor, busy_end)
+
+    if limit - cursor >= duration_minutes:
+        slots.append((cursor, limit))
+
+    return [
+        {
+            "start_time": f"{start // 60:02d}:{start % 60:02d}",
+            "end_time": f"{end // 60:02d}:{end % 60:02d}",
+            "minutes": end - start,
+        }
+        for start, end in slots
+    ]

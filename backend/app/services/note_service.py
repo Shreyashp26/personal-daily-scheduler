@@ -20,3 +20,18 @@ def search_notes(
             q = None
 
     return note_repository.search_notes(db, q=q, limit=limit)
+
+
+def create_note(
+    db: Session,
+    title: str = "Untitled note",
+    content: str = "",
+    is_pinned: bool = False,
+) -> PersonalNote:
+    title = title.strip() or "Untitled note"
+
+    note = PersonalNote(title=title, content=content, is_pinned=is_pinned)
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    return note

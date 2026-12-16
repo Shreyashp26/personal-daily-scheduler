@@ -1,6 +1,6 @@
 # Daylight: Personal Daily Scheduler
 
-A full-stack daily planner: tasks with priorities and reminders, recurring series, conflict detection, weekly and monthly calendars, a daily plan and personal notes.
+A full-stack daily planner: tasks with priorities and reminders, recurring series, conflict detection, weekly and monthly calendars, a daily plan and personal notes. It runs as a web app **and as an MCP server**, so an AI assistant (Claude, or any MCP client) can plan your day for you.
 
 The backend is the **single source of truth**. The browser only draws what the API returns. Every count, filter, calendar grid and reminder decision happens in Python, so the numbers are consistent and covered by tests.
 
@@ -23,7 +23,7 @@ The backend is the **single source of truth**. The browser only draws what the A
 
 ## Tech stack
 
-Python 3.12+ · FastAPI · SQLAlchemy 2 · Pydantic 2 · SQLite · pytest · vanilla JS / HTML / CSS
+Python 3.12+ · FastAPI · MCP Python SDK · SQLAlchemy 2 · Pydantic 2 · SQLite · pytest · vanilla JS / HTML / CSS
 
 ## Quick start
 
@@ -47,13 +47,64 @@ python3 -m http.server 5500 --directory frontend   # second terminal
 ```
 </details>
 
+## Use it with an AI assistant (MCP)
+
+The MCP server lets an assistant look at your calendar, find free time, create tasks (it never double-books), set up recurring series and search your notes. It uses the same service layer as the REST API, so both follow the same rules.
+
+**Install** (needs [uv](https://docs.astral.sh/uv/); the MCP server does not need FastAPI or the frontend):
+
+```bash
+uvx --from git+https://github.com/Shreyashp26/personal-daily-scheduler daylight-mcp
+```
+
+**Claude Desktop** (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "daylight": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/Shreyashp26/personal-daily-scheduler", "daylight-mcp"]
+    }
+  }
+}
+```
+
+**Claude Code:**
+
+```bash
+claude mcp add daylight -- uvx --from git+https://github.com/Shreyashp26/personal-daily-scheduler daylight-mcp
+```
+
+Then try: *"What does my week look like? Find me 90 minutes for deep work on Thursday and book it."*
+
+Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/to/file.db` (or the `SCHEDULER_DB` variable) to choose another file, and `--transport streamable-http --port 8765` for an HTTP server instead of stdio.
+
+| Tool | What it does | Changes data |
+|---|---|---|
+| `list_tasks` | Search by date range, status, priority, text | no |
+| `get_task` | One task with planned vs actual time | no |
+| `get_stats` | Counts, planned/actual minutes, completion % | no |
+| `get_week` · `get_month` | Calendar with per-day counts | no |
+| `find_free_slots` | Gaps on a day that fit N minutes | no |
+| `preview_recurring_tasks` | Dry run of a series, flags clashes | no |
+| `search_notes` | Search personal notes | no |
+| `add_task` | Create a task; on a clash returns `created=false` and the clashing tasks | yes |
+| `update_task` | Change only the fields you pass | yes |
+| `start_task` · `finish_task` · `cancel_task` | Task lifecycle | yes |
+| `create_recurring_tasks` | Repeating series (max 366); `on_conflict`: ask / skip / overlap | yes |
+| `add_note` | Save a note | yes |
+| `get_due_reminders` | Due reminders (each is returned once, then marked sent) | yes |
+
+**Safety:** there is no delete tool and no login. It is meant to run on your own machine, for you. Do not expose the HTTP transport to a network.
+
 ## Tests
 
 ```bash
 make test
 ```
 
-The suite has **104 tests**. Each test gets a fresh in-memory database. They cover:
+The suite has **139 tests**. Each test gets a fresh in-memory database. They cover:
 
 | Area | File |
 |---|---|
@@ -66,6 +117,8 @@ The suite has **104 tests**. Each test gets a fresh in-memory database. They cov
 | Recurring creation and input validation | `test_recurring_create_and_validation.py` |
 | Reminders (window, once-only, across midnight, re-arm on edit) | `test_reminders.py` |
 | Notes search, weekly summary | `test_notes_search.py`, `test_weekly_summary.py` |
+| Free-slot finder | `test_free_slots.py` |
+| MCP tools, through a real in-memory MCP client (clashes, errors the model can read, no delete tools) | `test_mcp_server.py` |
 
 ## Architecture
 
@@ -73,7 +126,7 @@ The suite has **104 tests**. Each test gets a fresh in-memory database. They cov
 frontend/  (thin: draws API responses)
    │  HTTP / JSON
    ▼
-routers/       HTTP only: params, status codes, error mapping
+routers/ (REST)  ·  mcp_server.py (MCP tools)     <- two thin front doors
    ▼
 services/      business rules: validation, conflicts, recurrence, stats, reminders
    ▼
@@ -90,6 +143,7 @@ SQLite (scheduler.db)
 - **Recurring creation is all or nothing.** Every date is checked before any row is written, and the series is saved in one commit.
 - **Reminders use the client's clock.** The browser sends its local "now", which avoids server timezone bugs. Polling is a `POST` because it marks reminders as sent.
 - **GET never writes.** Reading a daily plan that doesn't exist returns an empty plan. The row is created on the first save.
+- **MCP errors the model can read.** MCP hides the text of unexpected exceptions, so rule violations ("Only pending tasks can be started") are raised as `ToolError`. A clash on `add_task` is not an error at all: it returns `created=false` with the clashing tasks, so the assistant can offer another time.
 - **Shared request schema.** `TaskCreate`, `TaskUpdate` and `RecurringTaskCreate` inherit one `TaskFields` base with the trimmed name (1 to 120 chars), the `Literal` priority and the time validation.
 
 ## API overview
@@ -111,6 +165,7 @@ SQLite (scheduler.db)
 ## Possible next steps
 
 - Alembic migrations instead of the small `ensure_columns` helper
+- Rename the `app` Python package to something unique before publishing to PyPI
 - User accounts (JWT) and per-user data
 - Email or push reminders from a background worker
 - Docker image and CI with GitHub Actions
