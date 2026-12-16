@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -41,6 +41,36 @@ FRONTEND_DIR = Path(
     os.environ.get("FRONTEND_DIR")
     or Path(__file__).resolve().parents[2] / "frontend"
 )
+
+# Content-Security-Policy for the single-port mode. The app has no inline
+# scripts, so scripts may only come from this server: even if some text were
+# ever put into the page unescaped, the browser would refuse to run it.
+# Inline *styles* stay allowed (the rendered rows use a few), Google Fonts is
+# the only outside host.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if os.environ.get("SERVE_FRONTEND"):
+        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+        response.headers["X-Frame-Options"] = "DENY"
+    return response
+
 
 if os.environ.get("SERVE_FRONTEND") and FRONTEND_DIR.is_dir():
     # Mounted last, so every API route above wins over the static files.
