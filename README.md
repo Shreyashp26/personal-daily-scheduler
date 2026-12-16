@@ -223,3 +223,7 @@ SQLite (scheduler.db)
 - Publish to PyPI (the package is now `daylight`, the distribution `daylight-mcp`)
 - User accounts (JWT) and per-user data
 - Email or push reminders from a background worker
+
+## License
+
+MIT, see [LICENSE](LICENSE).
