@@ -9,6 +9,7 @@ from sqlalchemy import (
     Time,
     Text,
 )
+from app import clock
 from app.database import Base
 
 
@@ -17,7 +18,7 @@ class Task(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
-    task_date = Column(Date, nullable=False, default=date.today)
+    task_date = Column(Date, nullable=False, default=clock.today)
 
     start_time = Column(Time, nullable=False)
     end_time = Column(Time, nullable=False)

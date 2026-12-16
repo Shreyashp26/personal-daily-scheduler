@@ -9,6 +9,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.models.task import Task
 from app.repositories import task_repository
 from app.schemas.review import (
@@ -315,7 +316,7 @@ def get_weekly_review(
     today: date | None = None,
 ) -> WeeklyReviewResponse:
     """Review of the Monday-to-Sunday week that contains `ref_date`."""
-    today = today or date.today()
+    today = today or clock.today()
     start, end = week_bounds(ref_date)
 
     # One query covers the week plus the weeks used for the comparison.

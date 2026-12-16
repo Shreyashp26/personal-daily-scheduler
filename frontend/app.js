@@ -119,11 +119,20 @@ function groupByDate(tasks) {
 // ---------------------------------------------------------------------
 // API helper
 // ---------------------------------------------------------------------
+const BROWSER_TIMEZONE = (() => {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; }
+    catch (_) { return ""; }
+})();
+
 async function api(path, { method = "GET", body } = {}) {
     try {
         const response = await fetch(API_BASE_URL + path, {
             method,
-            headers: body ? { "Content-Type": "application/json" } : undefined,
+            // The browser's own time zone, so the server's "today" is yours.
+            headers: {
+                "X-Timezone": BROWSER_TIMEZONE,
+                ...(body ? { "Content-Type": "application/json" } : {})
+            },
             body: body ? JSON.stringify(body) : undefined
         });
 
