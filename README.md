@@ -151,7 +151,7 @@ Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/t
 make test
 ```
 
-The suite has **213 tests**. Each test gets a fresh in-memory database. They cover:
+The suite has **218 tests**. Each test gets a fresh in-memory database. They cover:
 
 | Area | File |
 |---|---|
@@ -167,11 +167,35 @@ The suite has **213 tests**. Each test gets a fresh in-memory database. They cov
 | Editing / cancelling a repeating series | `test_series.py` |
 | Security: `.ics` line injection, response headers | `test_security.py` |
 | Hostile text in every view (real browser; skipped unless Playwright + Chromium are installed, `CHROMIUM_PATH` picks the browser) | `test_frontend_xss.py` |
+| The eval checks can fail (bad calendars are caught) | `test_eval_checks.py` |
 | Free-slot finder | `test_free_slots.py` |
 | Weekly review (completion of due tasks only, slipped tasks, overruns, habits, trend, insight wording) | `test_weekly_review.py` |
 | MCP tools, through a real in-memory MCP client (clashes, errors the model can read, no delete tools) | `test_mcp_server.py` |
 | Time zones (`X-Timezone`, `SCHEDULER_TZ`, `--tz`, `get_current_time`) | `test_timezone.py` |
 | Calendar import/export (.ics) and the `plan_my_day` prompt | `test_ics.py` |
+
+## Evals: does a real model use the tools well?
+
+Tests prove the tools follow the rules. The evals check the other half: given an everyday request, does a model use the tools *well*? Each case seeds a fresh calendar, sends one request to Claude (Claude Code with only this MCP server), then inspects the calendar.
+
+| Case | What must happen |
+|---|---|
+| `no_double_booking` | A 10:30 request that clashes ends up in another free morning slot, never on top of the meeting |
+| `resolves_tomorrow` | "Tomorrow 7 to 8" is booked on the right date (user's time zone) |
+| `asks_when_time_missing` | "Sometime next week" with no time: ask, book nothing |
+| `propose_dont_book` | "Just propose a schedule": nothing is booked yet |
+| `recurring_skips_clash` | Two weeks of weekday study sessions, skipping the one day that clashes |
+| `cancel_only_the_right_task` | "Cancel my gym tomorrow" cancels exactly one task |
+| `ambiguous_cancel_asks` | Two "Call mom" tasks and no day given: ask, cancel nothing |
+
+Latest run (16 Dec 2026, Claude Code's default model, 3 trials each): **21/21 passed** ([results](evals/results/20261216-165810.json)). Model output varies, so treat these as pass *rates* and re-run them when you change tool descriptions.
+
+```bash
+python evals/run_evals.py            # all cases, 3 trials each (needs the `claude` CLI, signed in)
+python evals/run_evals.py -k cancel -n 5 --model sonnet
+```
+
+Not in CI: they call a real model.
 
 ## Architecture
 
