@@ -10,6 +10,7 @@ from app.routers.task_router import router as task_router
 from app.routers.note_router import router as note_router
 from app.routers.calendar_router import router as calendar_router
 from app.routers.reminder_router import router as reminder_router
+from app.routers.review_router import router as review_router
 
 init_db()
 
@@ -30,6 +31,7 @@ app.include_router(task_router)
 app.include_router(note_router)
 app.include_router(calendar_router)
 app.include_router(reminder_router)
+app.include_router(review_router)
 
 
 # Optional single-process mode (used by the Docker image): the API also serves
