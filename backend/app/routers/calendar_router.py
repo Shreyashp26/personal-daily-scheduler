@@ -1,11 +1,13 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.schemas.calendar import MonthCalendarResponse, WeekCalendarResponse
-from app.services import calendar_service
+from app.repositories import task_repository
+from app.services import calendar_service, ics_service
 
 router = APIRouter(prefix="/calendar", tags=["Calendar"])
 
@@ -28,3 +30,40 @@ def month_calendar(
     db: Session = Depends(get_db),
 ):
     return calendar_service.get_month(db, year, month, preview_limit)
+
+
+@router.get("/export.ics")
+def export_calendar(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+):
+    """Download tasks (optionally inside a date range) as an .ics file."""
+    tasks = task_repository.get_tasks_in_range(db, date_from, date_to)
+    return Response(
+        content=ics_service.export_ics(tasks),
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="daylight.ics"'},
+    )
+
+
+class IcsImportRequest(BaseModel):
+    ics: str = Field(..., description="The text of the .ics file")
+    timezone: str | None = Field(None, examples=["Europe/Berlin"])
+    allow_overlap: bool = False
+    dry_run: bool = False
+
+
+@router.post("/import")
+def import_calendar(body: IcsImportRequest, db: Session = Depends(get_db)):
+    """Turn events of an .ics file into tasks (dry_run=true only previews)."""
+    try:
+        return ics_service.import_ics(
+            db,
+            body.ics,
+            timezone=body.timezone,
+            allow_overlap=body.allow_overlap,
+            dry_run=body.dry_run,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))
