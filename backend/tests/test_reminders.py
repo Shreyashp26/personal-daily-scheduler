@@ -33,7 +33,7 @@ def gym(make_task):
 def test_task_model_has_reminder_sent_at_column():
     assert hasattr(Task, "reminder_sent_at"), (
         "Add `reminder_sent_at = Column(DateTime, nullable=True)` to the Task "
-        "model (and register it in main.py -> ensure_columns)."
+        "model (and register it in database.py -> EXTRA_COLUMNS)."
     )
 
 

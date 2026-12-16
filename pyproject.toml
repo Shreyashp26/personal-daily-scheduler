@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "daylight-scheduler"
+version = "0.1.0"
+description = "Daily planner with conflict detection, recurring tasks and reminders, as a REST API and an MCP server."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "SQLAlchemy>=2.0",
+    "pydantic>=2.7",
+    "mcp>=2.3,<3",
+]
+
+[project.optional-dependencies]
+# The REST API + web frontend (the MCP server does not need these).
+api = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
+
+[project.scripts]
+daylight-mcp = "app.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+include = ["app*"]

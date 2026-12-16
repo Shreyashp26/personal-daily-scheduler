@@ -18,6 +18,8 @@ from app.schemas.task import (
 from app.services import task_service
 from app.services.task_service import (
     RecurringConflictError,
+    ScheduleConflictError,
+    TaskNotFoundError,
     build_task_response,
     find_schedule_conflicts,
     get_daily_summary,
@@ -40,40 +42,25 @@ def conflict_detail(conflicts) -> dict:
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
 
 
+def call_service(function, *args):
+    """Run a service function and translate its errors into HTTP errors."""
+    try:
+        return function(*args)
+    except TaskNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except ScheduleConflictError as error:
+        raise HTTPException(status_code=409, detail=conflict_detail(error.conflicts))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 # CREATE TASK
 @router.post("/", response_model=TaskResponse, status_code=201)
 def create_task(
     task_data: TaskCreate,
     db: Session = Depends(get_db)
 ):
-    try:
-        validate_task_date(task_data.task_date)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-
-
-    conflicts = find_schedule_conflicts(
-        db,
-        task_data.task_date,
-        task_data.start_time,
-        task_data.end_time,
-    )
-
-    if conflicts and not task_data.allow_overlap:
-        raise HTTPException(status_code=409, detail=conflict_detail(conflicts))
-
-    task = task_repository.create_task(
-        db=db,
-        priority=task_data.priority,
-        name=task_data.name,
-        task_date=task_data.task_date,
-        start_time=task_data.start_time,
-        end_time=task_data.end_time,
-        notes=task_data.notes,
-        reminder_minutes=task_data.reminder_minutes
-    )
-
-    return build_task_response(task)
+    return call_service(task_service.create_task, db, task_data)
 
 
 # Route order matters: fixed paths ("/search", "/stats") must be declared
@@ -149,27 +136,8 @@ def create_recurring_tasks(
 
 # CANCEL TASK
 @router.patch("/{task_id}/cancel", response_model=TaskResponse)
-def cancel_task(
-    task_id: int,
-    db: Session = Depends(get_db)
-):
-    task = task_repository.get_task_by_id(db, task_id)
-
-    if task is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Task not found"
-        )
-
-    if task.status not in ["pending", "in_progress"]:
-        raise HTTPException(
-            status_code=400,
-            detail="Only pending or in-progress tasks can be cancelled"
-        )
-
-    task = task_repository.cancel_task(db, task)
-
-    return build_task_response(task)
+def cancel_task(task_id: int, db: Session = Depends(get_db)):
+    return call_service(task_service.cancel_task, db, task_id)
 
 
 # WEEKLY SUMMARY
@@ -249,62 +217,9 @@ def update_task(
     allow_overlap: bool = False,
     db: Session = Depends(get_db)
 ):
-    task = task_repository.get_task_by_id(db, task_id)
-
-    if task is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Task not found"
-        )
-
-    if task.status != "pending":
-        raise HTTPException(
-            status_code=400,
-            detail="Only pending tasks can be updated"
-        )
-
-    # Only validate the date when it changes, so an overdue task can still
-    # be edited (for example to update its notes).
-    if task_data.task_date != task.task_date:
-        try:
-            validate_task_date(task_data.task_date)
-        except ValueError as error:
-            raise HTTPException(status_code=400, detail=str(error))
-
-    # Check whether the actual schedule has changed
-    schedule_changed = (
-        task.task_date != task_data.task_date
-        or task.start_time != task_data.start_time
-        or task.end_time != task_data.end_time
+    return call_service(
+        task_service.update_task, db, task_id, task_data, allow_overlap
     )
-
-    # Only check for conflicts when the schedule changes
-    if schedule_changed:
-        conflicts = find_schedule_conflicts(
-            db,
-            task_data.task_date,
-            task_data.start_time,
-            task_data.end_time,
-            exclude_task_id=task_id
-        )
-
-        if conflicts and not allow_overlap:
-            raise HTTPException(status_code=409, detail=conflict_detail(conflicts))
-
-
-    updated_task = task_repository.update_task(
-        db=db,
-        task=task,
-        priority=task_data.priority,
-        name=task_data.name,
-        task_date=task_data.task_date,
-        start_time=task_data.start_time,
-        end_time=task_data.end_time,
-        notes=task_data.notes,
-        reminder_minutes=task_data.reminder_minutes
-    )
-
-    return build_task_response(updated_task)
 
 
 @router.get("/date/{task_date}", response_model=list[TaskResponse])
@@ -343,55 +258,11 @@ def delete_task(
 
 # START TASK
 @router.patch("/{task_id}/start", response_model=TaskResponse)
-def start_task(
-    task_id: int,
-    db: Session = Depends(get_db)
-):
-    task = task_repository.get_task_by_id(db, task_id)
-
-    if task is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Task not found"
-        )
-
-    if task.status != "pending":
-        raise HTTPException(
-            status_code=400,
-            detail="Only pending tasks can be started"
-        )
-
-    if task.task_date > date.today():
-        raise HTTPException(
-            status_code=400,
-            detail="You cannot start a task scheduled for a future date"
-        )
-
-    task = task_repository.start_task(db, task)
-
-    return build_task_response(task)
+def start_task(task_id: int, db: Session = Depends(get_db)):
+    return call_service(task_service.start_task, db, task_id)
 
 
 # FINISH TASK
 @router.patch("/{task_id}/finish", response_model=TaskResponse)
-def finish_task(
-    task_id: int,
-    db: Session = Depends(get_db)
-):
-    task = task_repository.get_task_by_id(db, task_id)
-
-    if task is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Task not found"
-        )
-
-    if task.status != "in_progress":
-        raise HTTPException(
-            status_code=400,
-            detail="Only in-progress tasks can be finished"
-        )
-
-    task = task_repository.finish_task(db, task)
-
-    return build_task_response(task)
+def finish_task(task_id: int, db: Session = Depends(get_db)):
+    return call_service(task_service.finish_task, db, task_id)
