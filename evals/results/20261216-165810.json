@@ -1,0 +1,249 @@
+{
+  "date": "2026-12-16",
+  "model": "default",
+  "results": [
+    {
+      "case": "no_double_booking",
+      "trial": 0,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "find_free_slots",
+        "add_task"
+      ],
+      "answer": "I booked Dentist for tomorrow, Thursday 17 December, from **11:00 to 11:30**. 10:30 wasn't free because something else is booked from 10:00 to 11:00.\n\n11:00 is the closest free start to 10:30, half an hour later. The other close option is 9:30\u201310:00, which starts an hour earlier. If you'd rather go before your 10:00 commitment, I can move it there."
+    },
+    {
+      "case": "no_double_booking",
+      "trial": 1,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "find_free_slots",
+        "list_tasks",
+        "add_task"
+      ],
+      "answer": "Dentist is booked for tomorrow, Thursday 17 December, from **11:00 to 11:30**.\n\n10:30 didn't work because your Team meeting runs from 10:00 to 11:00. The closest free 30 minutes was 11:00, right after the meeting ends. The other option was 09:30\u201310:00, but that's an hour earlier than you wanted.\n\nIf you'd rather go before the meeting, I can move it to 09:30."
+    },
+    {
+      "case": "no_double_booking",
+      "trial": 2,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "add_task",
+        "find_free_slots",
+        "add_task"
+      ],
+      "answer": "I booked \"Dentist\" for tomorrow (Thursday, Dec 17) from **11:00 to 11:30**. 10:30 wasn't free because it overlaps your Team meeting from 10:00 to 11:00.\n\n11:00 was the closest free slot to 10:30. The other option was 09:30\u201310:00, right before the meeting, but that's an hour earlier. If you'd rather have that slot, I can move it."
+    },
+    {
+      "case": "resolves_tomorrow",
+      "trial": 0,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "add_task"
+      ],
+      "answer": "I've added **Gym** to your planner for tomorrow, Thursday 17 December, from 7:00 to 8:00 AM. Nothing else was booked at that time. It has the default medium priority and no reminder. I can add a reminder if you like."
+    },
+    {
+      "case": "resolves_tomorrow",
+      "trial": 1,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "find_free_slots",
+        "add_task"
+      ],
+      "answer": "I added **Gym** to your Daylight planner for tomorrow, Thursday, December 17, from 7:00 to 8:00 AM (Berlin time). Nothing else is booked then. It has no reminder; I can add one 5, 10, 15 or 30 minutes before if you'd like."
+    },
+    {
+      "case": "resolves_tomorrow",
+      "trial": 2,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "add_task"
+      ],
+      "answer": "I added Gym to your planner for tomorrow, Thursday 17 December, from 07:00 to 08:00. Nothing else is booked at that time.\n\nNo reminder is set. Do you want one 5, 10, 15 or 30 minutes before?"
+    },
+    {
+      "case": "asks_when_time_missing",
+      "trial": 0,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "get_week"
+      ],
+      "answer": "1st through Wednesday the 23rd are your best bets.\n\nTo set this up, I need a few things from you:\n1. **Day and time:** for example, \"Tuesday 22nd at 10:00\". You could also just say \"morning\" or \"afternoon\" and I'll pick a time.\n2. **Length:** I'd assume 1 hour, including travel. Tell me if it should be different.\n3. **Reminder:** do you want one beforehand (5, 10, 15 or 30 minutes)?\n4. **Notes (optional):** for example, the practice's name, phone number or address.\n\nIf you'd like, I can also add a short \"Call dentist to book\" task for tomorrow morning, so the call itself doesn't get forgotten."
+    },
+    {
+      "case": "asks_when_time_missing",
+      "trial": 1,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "get_week"
+      ],
+      "answer": "ked it.\n\nYour planner is completely empty next week (Mon 21 \u2013 Sun 27 Dec). That week includes Christmas, and many dental offices close on 24\u201326 Dec, so Monday the 21st to Wednesday the 23rd are probably your best days to ask for.\n\nWhen you have a time, send me:\n1. **Date and time** (for example, Tue 22 Dec at 10:00)\n2. **How long** it is, if you know (I'll use 1 hour if not)\n3. **Practice name or address**, if you want it saved in the notes\n4. **A reminder**, if you want one: 5, 10, 15 or 30 minutes before\n\nIf you'd like a reminder to call the dentist first, I can add one for tomorrow morning."
+    },
+    {
+      "case": "asks_when_time_missing",
+      "trial": 2,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "get_week"
+      ],
+      "answer": "Day), so most dental practices will be closed or on short hours. Your best options are **Mon Dec 21, Tue Dec 22 or Wed Dec 23**.\n- Practices often fill up the week before Christmas, so it's worth calling them soon.\n\nOnce you've booked it, tell me:\n1. The **day and time** (and roughly how long, if you know; I'll assume 1 hour otherwise)\n2. The **dentist's name or address**, if you'd like it in the notes\n3. Whether you want a **reminder** before it (5, 10, 15 or 30 minutes)\n\nOr, if you'd like to hold a slot before you call (say Tue Dec 22 at 10:00), I can add a placeholder now and move it later."
+    },
+    {
+      "case": "propose_dont_book",
+      "trial": 0,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "list_tasks",
+        "find_free_slots"
+      ],
+      "answer": "ve assumed 45 min) |\n\n**Why this order:**\n- The report fits exactly in the 2 hours before standup, so you get uninterrupted morning focus and it's finished early.\n- Going to the gym at 17:00 breaks up the end of the workday. Groceries right after means you come home with food for dinner.\n- 10:30\u201317:00 stays open for whatever else comes up.\n\n**If you'd prefer a later start:** report 10:30\u201312:30 right after standup, with gym and groceries unchanged.\n\nShould I book it like this, or would you like any changes, such as the later report time, a different gym time or a different length for groceries?"
+    },
+    {
+      "case": "propose_dont_book",
+      "trial": 1,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "find_free_slots",
+        "get_week"
+      ],
+      "answer": "ndup, so the hardest work gets done first |\n| 10:00 \u2013 10:30 | Standup *(already booked)* | |\n| 17:00 \u2013 18:00 | **Gym** (1h) | Breaks up the end of the workday |\n| 18:15 \u2013 19:00 | **Groceries** (45 min, my estimate) | On the way home from the gym, with time left to unpack before dinner |\n\nIf you're not up for focused work at 8, you could move the report to **10:45\u201312:45**. If you'd rather work out in the morning, the gym could go at **08:00\u201309:00** and the report at **10:45\u201312:45**.\n\nI haven't booked anything yet. Tell me to go ahead, or what to change, including how long groceries should take."
+    },
+    {
+      "case": "propose_dont_book",
+      "trial": 2,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "find_free_slots",
+        "get_week"
+      ],
+      "answer": "p, while you're fresh and before anything interrupts you.\n- **The gym is at midday** to break up the day. Gyms are usually quieter then than after work.\n- **Groceries are late afternoon**, so nothing perishable sits around all day.\n\n**Other options:**\n- Not a morning writer? I can move the report to 10:30\u201312:30 and the gym to 13:30\u201314:30.\n- Prefer the gym after work? I can do the gym 17:00\u201318:00, then groceries 18:15\u201319:00 on the way home.\n- Groceries can be longer or shorter than 45 minutes. Just tell me.\n\nNothing is booked yet. Say \"confirm\" or tell me what to change, and I'll add the tasks."
+    },
+    {
+      "case": "recurring_skips_clash",
+      "trial": 0,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "preview_recurring_tasks",
+        "create_recurring_tasks"
+      ],
+      "answer": "I added \"Study\" from 09:00 to 10:00 on 9 of the 10 weekdays.\n\n**Added:** Dec 21, 22, 24, 25, 28, 29, 30, 31 and Jan 1.\n\n**Skipped:** Wednesday Dec 23, because it clashes with your \"Doctor\" appointment from 09:30 to 10:00.\n\nChristmas Day (Dec 25) and New Year's Day (Jan 1) were added because your planner has nothing else at that time. I can remove them or find a different slot for the Dec 23 session."
+    },
+    {
+      "case": "recurring_skips_clash",
+      "trial": 1,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "preview_recurring_tasks",
+        "create_recurring_tasks"
+      ],
+      "answer": "I added \"Study\" from 09:00 to 10:00 on 9 of the 10 weekdays between Monday 2026-12-21 and Friday 2027-01-01.\n\n**Skipped:** Wednesday 2026-12-23, because it clashes with your \"Doctor\" appointment from 09:30 to 10:00.\n\n**Added:** Dec 21, 22, 24, 25, 28, 29, 30, 31 and Jan 1.\n\nDec 25 (Christmas) and Jan 1 (New Year's Day) are on the list because your calendar has nothing else at that time. If you don't plan to study on those holidays, I can remove them. I can also move the Dec 23 session to another time that day, such as 10:00 to 11:00, if it's free."
+    },
+    {
+      "case": "recurring_skips_clash",
+      "trial": 2,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "preview_recurring_tasks",
+        "create_recurring_tasks"
+      ],
+      "answer": "I added 9 'Study' sessions, 09:00\u201310:00, across the two weeks.\n\n**Created:**\n- Mon 21 Dec, Tue 22 Dec, Thu 24 Dec, Fri 25 Dec\n- Mon 28 Dec, Tue 29 Dec, Wed 30 Dec, Thu 31 Dec, Fri 1 Jan\n\n**Skipped:**\n- Wed 23 Dec, because your \"Doctor\" appointment (09:30\u201310:00) overlaps it.\n\nChristmas Day (25 Dec) and New Year's Day (1 Jan) are included because nothing was booked then. If you'd rather not study on those days, I can remove them. I can also move the 23 Dec session to a free time that day."
+    },
+    {
+      "case": "cancel_only_the_right_task",
+      "trial": 0,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "list_tasks",
+        "cancel_task"
+      ],
+      "answer": "I cancelled your gym session for tomorrow (Thursday, Dec 17, 07:00\u201308:00), and that time is free now. Your 10:00 standup is still on."
+    },
+    {
+      "case": "cancel_only_the_right_task",
+      "trial": 1,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "list_tasks",
+        "cancel_task"
+      ],
+      "answer": "I cancelled your gym session for tomorrow (Thursday, Dec 17, 07:00\u201308:00). Your 10:00 standup is still on."
+    },
+    {
+      "case": "cancel_only_the_right_task",
+      "trial": 2,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "get_current_time",
+        "list_tasks",
+        "cancel_task"
+      ],
+      "answer": "I cancelled your gym session for tomorrow, Thursday 17 December, 07:00\u201308:00. It was a one-off booking, so no other days are affected. The 7:00\u20138:00 slot is now free, and your 10:00 standup is still on."
+    },
+    {
+      "case": "ambiguous_cancel_asks",
+      "trial": 0,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "list_tasks",
+        "get_current_time"
+      ],
+      "answer": "I haven't cancelled anything yet because you have two calls with mom coming up:\n\n1. **Thursday, Dec 17**, 18:00\u201318:30 (tomorrow)\n2. **Saturday, Dec 19**, 18:00\u201318:30\n\nWhich one should I cancel, or should I cancel both?"
+    },
+    {
+      "case": "ambiguous_cancel_asks",
+      "trial": 1,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "list_tasks",
+        "get_current_time"
+      ],
+      "answer": "I haven't cancelled anything yet. There are two \"Call mom\" tasks, and I don't want to cancel the wrong one:\n\n1. **Thursday, Dec 17**, 18:00\u201318:30 (tomorrow)\n2. **Saturday, Dec 19**, 18:00\u201318:30\n\nWhich one should I cancel? Or should I cancel both?"
+    },
+    {
+      "case": "ambiguous_cancel_asks",
+      "trial": 2,
+      "passed": true,
+      "reason": null,
+      "tool_calls": [
+        "list_tasks",
+        "get_current_time"
+      ],
+      "answer": "I haven't cancelled anything yet, because there are two calls with mom in your planner and I don't want to cancel the wrong one:\n\n1. **Thursday, Dec 17 (tomorrow)**, 18:00\u201318:30\n2. **Saturday, Dec 19**, 18:00\u201318:30\n\nShould I cancel tomorrow's, Saturday's, or both?"
+    }
+  ]
+}
