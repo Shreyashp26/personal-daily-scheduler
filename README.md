@@ -125,6 +125,7 @@ Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/t
 | `add_task` | Create a task; on a clash returns `created=false` and the clashing tasks | yes |
 | `update_task` | Change only the fields you pass | yes |
 | `start_task` · `finish_task` · `cancel_task` | Task lifecycle | yes |
+| `update_recurring_series` | Change name / time / priority / notes / reminder of a series from a date on; refuses on clashes | yes |
 | `create_recurring_tasks` | Repeating series (max 366); `on_conflict`: ask / skip / overlap | yes |
 | `import_ics` | Create tasks from an `.ics` file; skips duplicates, past events and clashes | yes |
 | `add_note` | Save a note | yes |
@@ -136,6 +137,8 @@ Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/t
 
 **Calendar import/export (.ics):** `GET /calendar/export.ics` downloads your tasks; `POST /calendar/import` (`{"ics": "...", "timezone": "Europe/Berlin", "dry_run": true}`) reads a file. Exported times are "floating" local times. On import, repeating events, all-day events, events that cross midnight, cancelled events, duplicates and past events are skipped and reported with the reason. Events in UTC need a `timezone`.
 
+**Repeating series:** in the web app, edit a repeating task and tick "Apply to this and all following tasks", or press "Cancel series". REST: `PATCH /tasks/series/{recurrence_id}?from_date=` and `POST /tasks/series/{recurrence_id}/cancel?from_date=`. Only pending tasks from that date on change; done, running and earlier tasks stay. Cancelling never deletes. The MCP server can edit a series but deliberately cannot cancel one.
+
 **Web security:** every piece of user text is escaped before it goes into the page (checked with hostile names and notes in every view). When the API serves the frontend (Docker), responses also carry a Content-Security-Policy that only allows scripts from the same server, plus `nosniff` and no-framing headers. Exported `.ics` files strip stray line breaks and control characters, so a task name cannot add lines to the file.
 
 **Safety:** there is no delete tool and no login. It is meant to run on your own machine, for you. Do not expose the HTTP transport to a network.
@@ -146,7 +149,7 @@ Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/t
 make test
 ```
 
-The suite has **194 tests**. Each test gets a fresh in-memory database. They cover:
+The suite has **213 tests**. Each test gets a fresh in-memory database. They cover:
 
 | Area | File |
 |---|---|
@@ -159,6 +162,7 @@ The suite has **194 tests**. Each test gets a fresh in-memory database. They cov
 | Recurring creation and input validation | `test_recurring_create_and_validation.py` |
 | Reminders (window, once-only, across midnight, re-arm on edit) | `test_reminders.py` |
 | Notes search, weekly summary | `test_notes_search.py`, `test_weekly_summary.py` |
+| Editing / cancelling a repeating series | `test_series.py` |
 | Security: `.ics` line injection, response headers | `test_security.py` |
 | Hostile text in every view (real browser; skipped unless Playwright + Chromium are installed, `CHROMIUM_PATH` picks the browser) | `test_frontend_xss.py` |
 | Free-slot finder | `test_free_slots.py` |

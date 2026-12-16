@@ -9,6 +9,8 @@ from app.schemas.task import (
     DailySummaryResponse,
     RecurrencePreviewResponse,
     RecurringTaskCreate,
+    SeriesCancelResult,
+    SeriesUpdate,
     TaskCreate,
     TaskResponse,
     TaskStatsResponse,
@@ -132,6 +134,32 @@ def create_recurring_tasks(
         raise HTTPException(status_code=409, detail=error.detail)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+
+# EDIT / CANCEL THE UPCOMING TASKS OF A SERIES
+# `from_date` (default: today) makes it "this and the following".
+@router.patch("/series/{recurrence_id}", response_model=list[TaskResponse])
+def update_series(
+    recurrence_id: str,
+    changes: SeriesUpdate,
+    from_date: date | None = None,
+    db: Session = Depends(get_db),
+):
+    try:
+        return call_service(
+            task_service.update_series, db, recurrence_id, changes, from_date
+        )
+    except RecurringConflictError as error:
+        raise HTTPException(status_code=409, detail=error.detail)
+
+
+@router.post("/series/{recurrence_id}/cancel", response_model=SeriesCancelResult)
+def cancel_series(
+    recurrence_id: str,
+    from_date: date | None = None,
+    db: Session = Depends(get_db),
+):
+    return call_service(task_service.cancel_series, db, recurrence_id, from_date)
 
 
 # CANCEL TASK

@@ -31,7 +31,7 @@ from app import clock
 from app.database import SessionLocal, use_database
 from app.repositories import task_repository
 from app.schemas.note import PersonalNoteResponse
-from app.schemas.task import RecurringTaskCreate, TaskCreate, TaskUpdate
+from app.schemas.task import RecurringTaskCreate, SeriesUpdate, TaskCreate, TaskUpdate
 from app.services import (
     calendar_service,
     ics_service,
@@ -483,6 +483,53 @@ def create_recurring_tasks(
             "count": len(tasks),
             "tasks": [_dump(task) for task in tasks],
         }
+
+
+@tool(IDEMPOTENT_WRITE)
+def update_recurring_series(
+    recurrence_id: str,
+    from_date: date | None = None,
+    name: str | None = None,
+    start_time: time | None = None,
+    end_time: time | None = None,
+    priority: Priority | None = None,
+    notes: str | None = None,
+    reminder_minutes: Literal[5, 10, 15, 30] | None = None,
+    allow_overlap: bool = False,
+) -> dict[str, Any]:
+    """Change the pending tasks of a repeating series from `from_date` on
+    (default: today). Only the fields you pass change; dates stay as they are.
+
+    `recurrence_id` is on every task of the series (see list_tasks). Done,
+    running, cancelled and earlier tasks are never touched. If a new time
+    clashes with other tasks nothing is changed and the result has
+    updated=false plus the clashing dates. There is deliberately no tool to
+    cancel a whole series: the user does that in the app.
+    """
+    sent = {
+        key: value
+        for key, value in {
+            "name": name, "start_time": start_time, "end_time": end_time,
+            "priority": priority, "notes": notes,
+            "reminder_minutes": reminder_minutes,
+        }.items()
+        if value is not None
+    }
+    try:
+        changes = SeriesUpdate(**sent, allow_overlap=allow_overlap)
+    except ValidationError as error:
+        raise _clean_validation_error(error)
+
+    with _session() as db:
+        try:
+            tasks = task_service.update_series(db, recurrence_id, changes, from_date)
+        except RecurringConflictError as error:
+            return {"updated": False, **error.detail}
+        except TaskNotFoundError as error:
+            raise ValueError(str(error))
+
+        return {"updated": True, "count": len(tasks),
+                "tasks": [_dump(task) for task in tasks]}
 
 
 @tool(WRITES)

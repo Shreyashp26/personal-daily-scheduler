@@ -9,6 +9,8 @@ from app.schemas.task import (
     OccurrencePreview,
     RecurrencePreviewResponse,
     RecurringTaskCreate,
+    SeriesCancelResult,
+    SeriesUpdate,
     TaskCreate,
     TaskResponse,
     TaskStatsResponse,
@@ -609,3 +611,111 @@ def find_free_slots(
         }
         for start, end in slots
     ]
+
+
+# ---------------------------------------------------------------------------
+# Whole recurring series ("this and the following")
+# ---------------------------------------------------------------------------
+
+def _upcoming_pending(db, recurrence_id: str, from_date: date | None):
+    """(all tasks of the series, the pending ones from `from_date` on)."""
+    series = task_repository.get_series_tasks(db, recurrence_id)
+
+    if not series:
+        raise TaskNotFoundError(f"Recurring series {recurrence_id} was not found")
+
+    from_date = from_date or clock.today()
+    upcoming = [
+        task for task in series
+        if task.status == "pending" and task.task_date >= from_date
+    ]
+    return series, upcoming, from_date
+
+
+def update_series(
+    db,
+    recurrence_id: str,
+    data: SeriesUpdate,
+    from_date: date | None = None,
+) -> list[TaskResponse]:
+    """Change the pending occurrences of a series from `from_date` on
+    (default: today). All or nothing: every occurrence is checked first.
+    Completed, running, cancelled and earlier tasks are never touched.
+    """
+    _, upcoming, from_date = _upcoming_pending(db, recurrence_id, from_date)
+
+    if not upcoming:
+        raise ValueError(
+            f"No pending tasks in this series from {from_date.isoformat()} on."
+        )
+
+    changes = data.model_fields_set - {"allow_overlap"}
+    new_values = {
+        field: getattr(data, field)
+        for field in changes
+    }
+
+    clashes = []
+    for task in upcoming:
+        start = new_values.get("start_time", task.start_time)
+        end = new_values.get("end_time", task.end_time)
+
+        if end <= start:
+            raise ValueError("End time must be later than start time.")
+
+        if not ({"start_time", "end_time"} & changes):
+            continue
+
+        found = find_schedule_conflicts(
+            db, task.task_date, start, end, exclude_task_id=task.id
+        )
+        if found:
+            clashes.append({
+                "task_date": task.task_date.isoformat(),
+                "conflicts": [
+                    to_conflict_info(other).model_dump(mode="json") for other in found
+                ],
+            })
+
+    if clashes and not data.allow_overlap:
+        raise RecurringConflictError({
+            "message": "Series update has schedule conflicts",
+            "conflict_dates": clashes,
+        })
+
+    for task in upcoming:
+        for field, value in new_values.items():
+            setattr(task, field, value)
+        # Time or reminder may have changed: let the reminder fire again.
+        task.reminder_sent_at = None
+
+    db.commit()
+    for task in upcoming:
+        db.refresh(task)
+
+    return [build_task_response(task) for task in upcoming]
+
+
+def cancel_series(
+    db,
+    recurrence_id: str,
+    from_date: date | None = None,
+) -> SeriesCancelResult:
+    """Cancel the pending occurrences from `from_date` on (default: today).
+
+    Nothing is deleted: cancelled tasks stay visible in the history, and
+    completed, running and earlier tasks are left exactly as they were.
+    """
+    series, upcoming, from_date = _upcoming_pending(db, recurrence_id, from_date)
+
+    for task in upcoming:
+        task.status = "cancelled"
+
+    db.commit()
+
+    return SeriesCancelResult(
+        recurrence_id=recurrence_id,
+        cancelled_count=len(upcoming),
+        kept_count=len(series) - len(upcoming),
+        from_date=from_date,
+    )
