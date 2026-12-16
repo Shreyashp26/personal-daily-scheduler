@@ -53,7 +53,7 @@ def test_expected_tools_are_listed_and_nothing_can_delete():
 
     tools = {tool.name: tool for tool in asyncio.run(run())}
 
-    assert {"add_task", "list_tasks", "find_free_slots", "get_week",
+    assert {"add_task", "list_tasks", "find_free_slots", "get_week", "get_weekly_review",
             "create_recurring_tasks", "search_notes"} <= set(tools)
     assert not [name for name in tools if "delete" in name or "remove" in name]
     assert all(tool.description for tool in tools.values())
@@ -226,6 +226,18 @@ def test_get_stats_counts_tasks():
     new_task()
 
     assert ok("get_stats")["total_tasks"] == 1
+
+
+def test_weekly_review_tool(make_task):
+    make_task("Done", date(2024, 1, 8), "09:00", "10:00", status="completed")
+    make_task("Missed", date(2024, 1, 9), "09:00", "10:00")
+
+    review = ok("get_weekly_review", {"any_date_in_week": "2024-01-10"})
+
+    assert review["start_date"] == "2024-01-08"
+    assert review["completion_percentage"] == 50.0
+    assert [t["name"] for t in review["slipped_tasks"]] == ["Missed"]
+    assert any("slipped" in line for line in review["insights"])
 
 
 # ---- recurring -----------------------------------------------------------------

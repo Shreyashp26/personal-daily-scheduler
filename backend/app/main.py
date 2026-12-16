@@ -1,11 +1,16 @@
+import os
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.database import init_db
 from app.routers.task_router import router as task_router
 from app.routers.note_router import router as note_router
 from app.routers.calendar_router import router as calendar_router
 from app.routers.reminder_router import router as reminder_router
+from app.routers.review_router import router as review_router
 
 init_db()
 
@@ -26,8 +31,21 @@ app.include_router(task_router)
 app.include_router(note_router)
 app.include_router(calendar_router)
 app.include_router(reminder_router)
+app.include_router(review_router)
 
 
-@app.get("/")
-def home():
-    return {"message": "Personal Daily Scheduler API is running!"}
+# Optional single-process mode (used by the Docker image): the API also serves
+# the web frontend, so one port is enough. Locally the frontend is usually
+# served separately on :5500, so this stays off unless SERVE_FRONTEND is set.
+FRONTEND_DIR = Path(
+    os.environ.get("FRONTEND_DIR")
+    or Path(__file__).resolve().parents[2] / "frontend"
+)
+
+if os.environ.get("SERVE_FRONTEND") and FRONTEND_DIR.is_dir():
+    # Mounted last, so every API route above wins over the static files.
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+else:
+    @app.get("/")
+    def home():
+        return {"message": "Personal Daily Scheduler API is running!"}

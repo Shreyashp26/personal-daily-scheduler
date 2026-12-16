@@ -34,6 +34,7 @@ from app.services import (
     calendar_service,
     note_service,
     reminder_service,
+    review_service,
     task_service,
 )
 from app.services.task_service import (
@@ -208,6 +209,21 @@ def get_month(year: int, month: int) -> dict[str, Any]:
 
     with _session() as db:
         return _dump(calendar_service.get_month(db, year, month))
+
+
+@tool(READ_ONLY)
+def get_weekly_review(any_date_in_week: date) -> dict[str, Any]:
+    """Review of a Monday-to-Sunday week: what got done, what slipped, how
+    plans compared with reality, and plain-language insights.
+
+    Includes completion rate (of tasks that are due), planned vs actual
+    time, tasks that slipped past their day, the biggest time overruns,
+    habits that keep slipping, a comparison with last week and a list of
+    `insights`. Use it for "how was my week?" and when helping the user
+    plan the next one. Cancelled tasks are ignored.
+    """
+    with _session() as db:
+        return _dump(review_service.get_weekly_review(db, any_date_in_week))
 
 
 @tool(READ_ONLY)
