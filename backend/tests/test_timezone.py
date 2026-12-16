@@ -6,8 +6,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from mcp.client.client import Client
 
-import app.mcp_server as server
-from app import clock
+import daylight.mcp_server as server
+from daylight import clock
 
 
 @pytest.fixture(autouse=True)

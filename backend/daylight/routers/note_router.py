@@ -3,16 +3,16 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.database import get_db
-from app.models.note import DailyPlan, PersonalNote
-from app.schemas.note import (
+from daylight.database import get_db
+from daylight.models.note import DailyPlan, PersonalNote
+from daylight.schemas.note import (
     DailyPlanSave,
     DailyPlanResponse,
     PersonalNoteCreate,
     PersonalNoteUpdate,
     PersonalNoteResponse,
 )
-from app.services import note_service
+from daylight.services import note_service
 
 router = APIRouter(tags=["Notes"])
 

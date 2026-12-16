@@ -1,7 +1,7 @@
 from datetime import date, datetime, time, timedelta
 
-from app.models.task import Task
-from app.services.review_service import build_weekly_review, get_weekly_review
+from daylight.models.task import Task
+from daylight.services.review_service import build_weekly_review, get_weekly_review
 
 MONDAY = date(2030, 1, 7)
 AFTER_WEEK = date(2030, 1, 14)          # a later "today": the week is over

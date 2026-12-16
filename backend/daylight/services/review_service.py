@@ -9,10 +9,10 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
-from app import clock
-from app.models.task import Task
-from app.repositories import task_repository
-from app.schemas.review import (
+from daylight import clock
+from daylight.models.task import Task
+from daylight.repositories import task_repository
+from daylight.schemas.review import (
     DayReview,
     HabitReview,
     Overrun,
@@ -21,8 +21,8 @@ from app.schemas.review import (
     WeekComparison,
     WeeklyReviewResponse,
 )
-from app.services.calendar_service import week_bounds
-from app.services.task_service import get_actual_duration, get_planned_duration
+from daylight.services.calendar_service import week_bounds
+from daylight.services.task_service import get_actual_duration, get_planned_duration
 
 LOOKBACK_WEEKS = 3          # extra weeks used to spot habits that keep slipping
 OVERRUN_GRACE_MINUTES = 5   # ignore tiny differences between plan and reality

@@ -2,7 +2,7 @@ from datetime import date, time, timedelta
 
 import pytest
 
-from app.services.task_service import find_free_slots
+from daylight.services.task_service import find_free_slots
 
 DAY = date.today() + timedelta(days=1)
 

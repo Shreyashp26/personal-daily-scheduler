@@ -1,9 +1,9 @@
 import uuid
 from datetime import date, datetime, time, timedelta
 
-from app import clock
-from app.repositories import task_repository
-from app.schemas.task import (
+from daylight import clock
+from daylight.repositories import task_repository
+from daylight.schemas.task import (
     ConflictInfo,
     DailySummaryResponse,
     OccurrencePreview,
@@ -17,7 +17,7 @@ from app.schemas.task import (
     TaskUpdate,
     WeeklySummaryResponse,
 )
-from app.services.recurrence_service import generate_occurrence_dates
+from daylight.services.recurrence_service import generate_occurrence_dates
 
 
 class TaskNotFoundError(LookupError):

@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 import pytest
 
-from app.models.task import Task
+from daylight.models.task import Task
 
 DAY = date(2030, 1, 1)
 

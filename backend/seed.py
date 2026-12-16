@@ -12,10 +12,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app.database import Base, SessionLocal, engine  # noqa: E402
-from app.models.note import DailyPlan, PersonalNote  # noqa: E402
-from app.models.task import Task  # noqa: E402
-import app.main  # noqa: E402,F401  (runs the table / column setup)
+from daylight.database import Base, SessionLocal, engine  # noqa: E402
+from daylight.models.note import DailyPlan, PersonalNote  # noqa: E402
+from daylight.models.task import Task  # noqa: E402
+import daylight.main  # noqa: E402,F401  (runs the table / column setup)
 
 
 def at(hour: int, minute: int = 0) -> time:

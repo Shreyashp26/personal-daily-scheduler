@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
-from app.models.note import PersonalNote
+from daylight.models.note import PersonalNote
 
 
 def search_notes(

@@ -10,7 +10,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.services.recurrence_service import MAX_OCCURRENCES
+from daylight.services.recurrence_service import MAX_OCCURRENCES
 
 Priority = Literal["high", "medium", "low"]
 Frequency = Literal["daily", "weekdays", "weekly", "monthly", "custom"]

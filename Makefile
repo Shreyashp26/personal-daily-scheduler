@@ -15,7 +15,7 @@ run:              ## start the API (:8000) and the frontend (:5500)
 	@echo "API      -> http://127.0.0.1:8000/docs"
 	@echo "Frontend -> http://127.0.0.1:5500"
 	@trap 'kill 0' INT TERM; \
-	$(BIN)/uvicorn app.main:app --reload --app-dir backend --port 8000 & \
+	$(BIN)/uvicorn daylight.main:app --reload --app-dir backend --port 8000 & \
 	$(PYTHON) -m http.server 5500 --directory frontend & \
 	wait
 

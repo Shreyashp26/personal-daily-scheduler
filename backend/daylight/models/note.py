@@ -1,8 +1,8 @@
 from datetime import date, datetime
 
 from sqlalchemy import Boolean, Column, Date, DateTime, Integer, String, Text
-from app import clock
-from app.database import Base
+from daylight import clock
+from daylight.database import Base
 
 
 class DailyPlan(Base):

@@ -1,7 +1,7 @@
 from datetime import date, time, timedelta
 
-from app.models.task import Task
-from app.services.task_service import find_schedule_conflicts
+from daylight.models.task import Task
+from daylight.services.task_service import find_schedule_conflicts
 
 TOMORROW = date.today() + timedelta(days=1)
 

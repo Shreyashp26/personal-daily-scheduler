@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 
-from app.models.note import PersonalNote
-from app.repositories import note_repository
+from daylight.models.note import PersonalNote
+from daylight.repositories import note_repository
 
 
 def search_notes(

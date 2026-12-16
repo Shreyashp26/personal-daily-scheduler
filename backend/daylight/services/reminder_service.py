@@ -3,8 +3,8 @@ from math import ceil
 
 from sqlalchemy.orm import Session
 
-from app.repositories import task_repository
-from app.schemas.reminder import DueReminder
+from daylight.repositories import task_repository
+from daylight.schemas.reminder import DueReminder
 
 
 def get_due_reminders(db: Session, now: datetime) -> list[DueReminder]:

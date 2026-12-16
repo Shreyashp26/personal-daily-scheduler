@@ -5,8 +5,8 @@ from datetime import date, timedelta
 import pytest
 from mcp.client.client import Client
 
-import app.mcp_server as server
-from app.models.task import Task
+import daylight.mcp_server as server
+from daylight.models.task import Task
 
 TOMORROW = date.today() + timedelta(days=1)
 

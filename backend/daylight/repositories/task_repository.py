@@ -3,8 +3,8 @@ from datetime import date, datetime, time
 
 from sqlalchemy.orm import Session
 
-from app import clock
-from app.models.task import Task
+from daylight import clock
+from daylight.models.task import Task
 
 ACTIVE_STATUSES = ["pending", "in_progress"]
 

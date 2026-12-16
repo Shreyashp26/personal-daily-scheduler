@@ -2,8 +2,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.models.task import Task
-from app.services.recurrence_service import (
+from daylight.models.task import Task
+from daylight.services.recurrence_service import (
     MAX_OCCURRENCES,
     generate_occurrence_dates,
 )

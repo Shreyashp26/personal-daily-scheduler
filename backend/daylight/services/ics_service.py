@@ -17,11 +17,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.models.task import Task
-from app.repositories import task_repository
-from app.schemas.task import TaskCreate
-from app.services import task_service
-from app.services.task_service import ScheduleConflictError
+from daylight.models.task import Task
+from daylight.repositories import task_repository
+from daylight.schemas.task import TaskCreate
+from daylight.services import task_service
+from daylight.services.task_service import ScheduleConflictError
 
 MAX_ICS_CHARS = 1_000_000
 MAX_EVENTS = 2000

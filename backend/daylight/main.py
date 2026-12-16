@@ -5,13 +5,13 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app import clock
-from app.database import init_db
-from app.routers.task_router import router as task_router
-from app.routers.note_router import router as note_router
-from app.routers.calendar_router import router as calendar_router
-from app.routers.reminder_router import router as reminder_router
-from app.routers.review_router import router as review_router
+from daylight import clock
+from daylight.database import init_db
+from daylight.routers.task_router import router as task_router
+from daylight.routers.note_router import router as note_router
+from daylight.routers.calendar_router import router as calendar_router
+from daylight.routers.reminder_router import router as reminder_router
+from daylight.routers.review_router import router as review_router
 
 init_db()
 

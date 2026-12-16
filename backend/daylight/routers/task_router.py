@@ -3,9 +3,9 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.database import get_db
-from app.repositories import task_repository
-from app.schemas.task import (
+from daylight.database import get_db
+from daylight.repositories import task_repository
+from daylight.schemas.task import (
     DailySummaryResponse,
     RecurrencePreviewResponse,
     RecurringTaskCreate,
@@ -17,8 +17,8 @@ from app.schemas.task import (
     TaskUpdate,
     WeeklySummaryResponse,
 )
-from app.services import task_service
-from app.services.task_service import (
+from daylight.services import task_service
+from daylight.services.task_service import (
     RecurringConflictError,
     ScheduleConflictError,
     TaskNotFoundError,

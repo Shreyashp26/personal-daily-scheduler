@@ -3,9 +3,9 @@ from datetime import date as Date
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.database import get_db
-from app.schemas.review import WeeklyReviewResponse
-from app.services import review_service
+from daylight.database import get_db
+from daylight.schemas.review import WeeklyReviewResponse
+from daylight.services import review_service
 
 router = APIRouter(prefix="/reviews", tags=["Reviews"])
 
