@@ -1,5 +1,7 @@
 # Daylight: Personal Daily Scheduler
 
+[![CI](https://github.com/Shreyashp26/personal-daily-scheduler/actions/workflows/ci.yml/badge.svg)](https://github.com/Shreyashp26/personal-daily-scheduler/actions/workflows/ci.yml)
+
 A full-stack daily planner: tasks with priorities and reminders, recurring series, conflict detection, weekly and monthly calendars, a daily plan and personal notes. It runs as a web app **and as an MCP server**, so an AI assistant (Claude, or any MCP client) can plan your day for you.
 
 The backend is the **single source of truth**. The browser only draws what the API returns. Every count, filter, calendar grid and reminder decision happens in Python, so the numbers are consistent and covered by tests.
@@ -34,6 +36,21 @@ make run     # API on :8000, frontend on :5500
 ```
 
 Open <http://127.0.0.1:5500> for the app and <http://127.0.0.1:8000/docs> for the interactive API docs.
+
+<details>
+<summary>With Docker (one command, web app and API on one port)</summary>
+
+```bash
+docker build -t daylight .
+docker run -p 8000:8000 -v daylight-data:/data daylight
+```
+
+Open <http://127.0.0.1:8000>. Your data lives in the `daylight-data` volume. The same image runs the MCP server:
+
+```bash
+docker run -i --rm -v daylight-data:/data daylight daylight-mcp
+```
+</details>
 
 <details>
 <summary>Without make</summary>
@@ -77,6 +94,17 @@ claude mcp add daylight -- uvx --from git+https://github.com/Shreyashp26/persona
 ```
 
 Then try: *"What does my week look like? Find me 90 minutes for deep work on Thursday and book it."*
+
+### Example
+
+A real session (Claude Code with the server connected, empty calendar):
+
+> **You:** Book "Deep work" on 2026-12-17 from 09:00 to 11:00, high priority. Then try to book "Dentist" at 10:00 to 10:30. If that doesn't work, find a free hour and book it there.
+>
+> **Claude:** Deep work is booked (09:00-11:00). The Dentist at 10:00 was **not** booked: it overlaps Deep work, and Daylight won't double-book unless you say overlapping is fine. Free 60-minute slots were 08:00-09:00 and anything from 11:00 on, so I booked the Dentist at 08:00-09:00.
+
+Behind the scenes that is three tool calls: `add_task` (created), `add_task` (`created=false` + the clashing task), `find_free_slots` then `add_task`.
+
 
 Your data stays on your computer in `~/.daylight/scheduler.db`. Use `--db path/to/file.db` (or the `SCHEDULER_DB` variable) to choose another file, and `--transport streamable-http --port 8765` for an HTTP server instead of stdio.
 

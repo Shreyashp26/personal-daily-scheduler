@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: pytest -q
+
+  package:
+    # The MCP server must install and start WITHOUT FastAPI or the frontend.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the package (MCP only) and start it
+        run: |
+          pip install .
+          daylight-mcp --help
+          python -c "import importlib.util as u; assert u.find_spec('fastapi') is None, 'MCP install pulled in FastAPI'"
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -t daylight .
+
+      - name: Web app answers
+        run: |
+          docker run -d --name daylight -p 8000:8000 daylight
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:8000/tasks/stats && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/ | grep -qi "daylight"
+          docker logs daylight
+
+      - name: MCP server starts from the same image
+        run: docker run --rm daylight daylight-mcp --help

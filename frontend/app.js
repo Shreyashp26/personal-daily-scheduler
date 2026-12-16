@@ -10,10 +10,15 @@
 // a simpler behaviour where possible.
 // =====================================================================
 
-// Default backend address. To use another port, open the page like:
+// Where the API lives. Served by the API itself (Docker, or SERVE_FRONTEND=1)
+// the page uses its own origin. Opened from the separate dev server on :5500
+// (or as a file) it talks to http://127.0.0.1:8000. To use another port, open:
 //   http://127.0.0.1:5500/?api=http://127.0.0.1:8001
 const API_BASE_URL =
-    new URLSearchParams(location.search).get("api") || "http://127.0.0.1:8000";
+    new URLSearchParams(location.search).get("api") ||
+    (location.port === "5500" || location.protocol === "file:"
+        ? "http://127.0.0.1:8000"
+        : location.origin);
 const $ = id => document.getElementById(id);
 
 const state = {
